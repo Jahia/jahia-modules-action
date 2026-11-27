@@ -255,21 +255,24 @@ class BuildPromptTest(unittest.TestCase):
                 self.assertIn('so review none of its files', surface)
                 self.assertIn(f'::warning title=No git reads::{warning}', result.stderr)
 
-    def test_a_head_that_git_cannot_read_names_the_error_of_git(self):
+    def write_fake_git(self, checkout, body):
         bin_dir = os.path.join(self.root, 'bin')
-        os.makedirs(bin_dir)
+        os.makedirs(bin_dir, exist_ok=True)
+        call = f'-C {checkout} rev-parse --show-toplevel --verify HEAD'
+        with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
+            fh.write(f'#!/bin/sh\n[ "$*" = "{call}" ] || {{ echo "fatal: unexpected call $*" >&2; exit 9; }}\n{body}\n')
+        os.chmod(os.path.join(bin_dir, 'git'), 0o755)
+        return bin_dir
+
+    def test_a_head_that_git_cannot_read_names_the_error_of_git(self):
         checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
         os.makedirs(checkout)
-        call = f'-C {checkout} rev-parse --show-toplevel --verify HEAD'
         for stderr, error in (('warning: x\\nfatal: dubious ownership\\nhint: y\\n', 'fatal: dubious ownership'),
                               ('error: b\\nhint: c\\n', 'error: b'),
                               ('note: a\\nlast line\\n', 'last line'),
                               ('', 'exit code 3')):
             with self.subTest(error=error):
-                with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
-                    fh.write(f'#!/bin/sh\n[ "$*" = "{call}" ] || {{ echo "fatal: unexpected call $*" >&2; exit 9; }}\n'
-                             f"printf '{stderr}' >&2\nexit 3\n")
-                os.chmod(os.path.join(bin_dir, 'git'), 0o755)
+                bin_dir = self.write_fake_git(checkout, f"printf '{stderr}' >&2\nexit 3")
                 result = run_script(os.path.join(self.root, 'logs'), 'Read', checkout=checkout, reviewed_sha='f' * 40,
                                     bin_dir=bin_dir)
                 self.assertIn(f'git cannot read the head of the checkout {checkout}: {error}\n', result.stderr)
@@ -287,17 +290,11 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn('so review none of its files', read_outputs(log_dir)[1])
 
     def test_a_toplevel_that_the_script_cannot_compare_names_the_error(self):
-        bin_dir = os.path.join(self.root, 'bin')
-        os.makedirs(bin_dir)
         checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
         os.makedirs(checkout)
-        call = f'-C {checkout} rev-parse --show-toplevel --verify HEAD'
         for case, stdout in (('no toplevel', f'{"f" * 40}\\n'), ('no UTF-8', f'\\377\\n{"f" * 40}\\n')):
             with self.subTest(case=case):
-                with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
-                    fh.write(f'#!/bin/sh\n[ "$*" = "{call}" ] || {{ echo "fatal: unexpected call $*" >&2; exit 9; }}\n'
-                             f"printf '{stdout}'\n")
-                os.chmod(os.path.join(bin_dir, 'git'), 0o755)
+                bin_dir = self.write_fake_git(checkout, f"printf '{stdout}'")
                 log_dir = os.path.join(self.root, 'logs')
                 result = run_script(log_dir, 'Read', checkout=checkout, reviewed_sha='f' * 40, bin_dir=bin_dir)
                 self.assertIn(f'::warning title=No git reads::the script cannot compare the checkout {checkout} '

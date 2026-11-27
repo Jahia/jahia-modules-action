@@ -210,13 +210,11 @@ these files:
   `README.md` of the context names a batch that it could not read.
 
 The diff and the review name the head that `pr.json` reads, so a push during the run stays in the
-next `delta.patch`. The checkout is at that head when the pre-fetch step fetched it, and the git
-reads of the checkout run only at that head, as a paragraph below states. The prep step passes that
-head to the submit step as a step output, because the agent can write the files of the log
-directory. When GitHub refuses that head,
-for example after a force-push during the run, the submit step fails and the review request stays
-pending. The `README.md` of the context also names the account that posts the reviews, because a
-review of another account can carry the marker too.
+next `delta.patch`. The prep step passes that head to the submit step as a step output, because
+the agent can write the files of the log directory. When GitHub refuses that head, for example
+after a force-push during the run, the submit step fails and the review request stays pending. The
+`README.md` of the context also names the account that posts the reviews, because a review of
+another account can carry the marker too.
 
 Three things make this the prep step's job rather than the agent's:
 

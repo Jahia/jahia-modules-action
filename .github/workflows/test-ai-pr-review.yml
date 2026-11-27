@@ -12,18 +12,11 @@ permissions:
 
 jobs:
   unittest:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
-        with:
-          persist-credentials: false
-      - name: Run the tests
-        working-directory: ai-pr-review/tests
-        run: python3 -m unittest discover -s . -v
-
-  # The file system of macOS ignores case, which the test of a checkout path in another case needs.
-  unittest-macos:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        # The file system of macOS ignores case, which the test of a checkout path in another case needs.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
         with:
