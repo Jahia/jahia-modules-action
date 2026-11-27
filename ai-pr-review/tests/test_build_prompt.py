@@ -283,7 +283,27 @@ class BuildPromptTest(unittest.TestCase):
         result = run_script(log_dir, 'Read', checkout=checkout, reviewed_sha='f' * 40, path=empty)
         self.assertIn(f'::warning title=No git reads::git cannot read the head of the checkout {checkout}: ',
                       result.stderr)
+        self.assertIn("No such file or directory: 'git'\n", result.stderr)
         self.assertIn('so review none of its files', read_outputs(log_dir)[1])
+
+    def test_a_toplevel_that_the_script_cannot_compare_names_the_error(self):
+        bin_dir = os.path.join(self.root, 'bin')
+        os.makedirs(bin_dir)
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        os.makedirs(checkout)
+        call = f'-C {checkout} rev-parse --show-toplevel --verify HEAD'
+        for case, stdout in (('no toplevel', f'{"f" * 40}\\n'), ('no UTF-8', f'\\377\\n{"f" * 40}\\n')):
+            with self.subTest(case=case):
+                with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
+                    fh.write(f'#!/bin/sh\n[ "$*" = "{call}" ] || {{ echo "fatal: unexpected call $*" >&2; exit 9; }}\n'
+                             f"printf '{stdout}'\n")
+                os.chmod(os.path.join(bin_dir, 'git'), 0o755)
+                log_dir = os.path.join(self.root, 'logs')
+                result = run_script(log_dir, 'Read', checkout=checkout, reviewed_sha='f' * 40, bin_dir=bin_dir)
+                self.assertIn(f'::warning title=No git reads::the script cannot compare the checkout {checkout} '
+                              'with the toplevel that git printed: [Errno 2] No such file or directory: ',
+                              result.stderr)
+                self.assertIn('so review none of its files', read_outputs(log_dir)[1])
 
     def test_a_checkout_path_in_another_case_keeps_the_git_reads(self):
         checkout = os.path.join(self.root, 'cortex', 'sources', 'Example')
@@ -330,12 +350,15 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn(f'  - `git -C {checkout} *\\*`\n', surface)
 
     def test_a_rule_that_mixes_a_wildcard_with_the_trailing_prefix_prints_a_warning(self):
-        for allowed_tools, disallowed_tools, prefix in (('Read', 'Bash(git -C * push:*)', 'git -C * push'),
-                                                        ('Bash(git -C * log:*)', 'Edit', 'git -C * log')):
+        for allowed_tools, disallowed_tools, prefix, advice in (
+                ('Read', 'Bash(git -C * push:*)', 'git -C * push',
+                 'Write Bash(git -C * push *) and Bash(git -C * push) instead.'),
+                ('Bash(git -C * log:*)', 'Edit', 'git -C * log',
+                 'Write its prefix with no *, because a * in an allow rule admits any word in its place.')):
             with self.subTest(prefix=prefix):
                 result = run_script(os.path.join(self.root, 'logs'), allowed_tools, disallowed_tools)
                 self.assertIn(f'::warning title=Dead permission rule::Bash({prefix}:*) matches no command. '
-                              f'Write Bash({prefix} *) and Bash({prefix}) instead.\n', result.stderr)
+                              f'{advice}\n', result.stderr)
         result = run_script(os.path.join(self.root, 'logs'), 'Bash(git log:*)', 'Bash(git -C * push *)')
         self.assertNotIn('Dead permission rule', result.stderr)
 

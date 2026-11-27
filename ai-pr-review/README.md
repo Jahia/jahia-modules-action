@@ -355,8 +355,10 @@ The prep step creates the checkout, and a pull request cannot set its git config
 Each `git -C` write of the deny list carries two rules, such as `git -C * push *` and
 `git -C * push`. A rule that mixes a `*` with the trailing `:*`, such as `git -C * push:*`, is a
 literal prefix and matches no command. The script prints a warning for each such rule of the two
-lists, with the two rules that replace it, and leaves the rule out of the system prompt. These write
-rules also refuse a git read with `push`, `commit`, `switch`, `checkout`, `reset` or `remote` as a
+lists, and leaves the rule out of the system prompt. The warning for a deny rule names the two rules
+that replace it. The warning for an allow rule asks for a prefix with no `*`, because a `*` in an
+allow rule admits any word in its place, a global option of git included. These write rules also
+refuse a git read with `push`, `commit`, `switch`, `checkout`, `reset` or `remote` as a
 word of its arguments, such as `git -C <checkout> grep -n checkout`. The
 system prompt names each word that such a rule refuses, so the agent searches it with the Grep tool.
 A rule matches the text of a command, and Claude Code documents that a deny rule is no security

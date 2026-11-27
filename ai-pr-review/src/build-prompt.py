@@ -94,7 +94,7 @@ def find_checkout_refusal(path: str, reviewed_sha: str) -> str:
         return 'the pre-fetch step read no reviewed head'
     try:
         result = subprocess.run(['git', '-C', path, 'rev-parse', '--show-toplevel', '--verify', 'HEAD'],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, errors='replace')
     except OSError as error:
         return f'git cannot read the head of the checkout {path}: {error}'
     if result.returncode:
@@ -103,8 +103,12 @@ def find_checkout_refusal(path: str, reviewed_sha: str) -> str:
         error = (errors or lines or [f'exit code {result.returncode}'])[-1]
         return f'git cannot read the head of the checkout {path}: {error}'
     top, _, head = result.stdout.rstrip('\n').rpartition('\n')
+    try:
+        own_repository = os.path.samefile(top, path)
+    except OSError as error:
+        return f'the script cannot compare the checkout {path} with the toplevel that git printed: {error}'
     # git searches the parent directories, so a plain directory gives the head of an enclosing repository.
-    if not os.path.samefile(top, path):
+    if not own_repository:
         return f'the checkout {path} is no repository of its own: git reads the one at {top}'
     if head != reviewed_sha:
         return f'the checkout {path} is at {head}, not at the reviewed head {reviewed_sha}'
@@ -142,7 +146,10 @@ disallowed_tools = ','.join(filter(None, [
 denied_plain, denied_shell = split_tools(disallowed_tools)
 denied_shell = [command.replace(BACKSLASH, '\\') for command in denied_shell]
 write_rule_words = list(dict.fromkeys(GIT_WRITE_RULE.findall(disallowed_tools)))
-for prefix in DEAD_RULE.findall(f'{allowed_tools},{disallowed_tools}'):
+for prefix in DEAD_RULE.findall(allowed_tools):
+    print(f'::warning title=Dead permission rule::Bash({prefix}:*) matches no command. '
+          'Write its prefix with no *, because a * in an allow rule admits any word in its place.', file=sys.stderr)
+for prefix in DEAD_RULE.findall(disallowed_tools):
     print(f'::warning title=Dead permission rule::Bash({prefix}:*) matches no command. '
           f'Write Bash({prefix} *) and Bash({prefix}) instead.', file=sys.stderr)
 
