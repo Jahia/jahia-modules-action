@@ -359,6 +359,7 @@ class BuildPromptTest(unittest.TestCase):
                 result = run_script(os.path.join(self.root, 'logs'), allowed_tools, disallowed_tools)
                 self.assertIn(f'::warning title=Dead permission rule::Bash({prefix}:*) matches no command. '
                               f'{advice}\n', result.stderr)
+                self.assertEqual(result.stderr.count('Dead permission rule'), 1)
         result = run_script(os.path.join(self.root, 'logs'), 'Bash(git log:*)', 'Bash(git -C * push *)')
         self.assertNotIn('Dead permission rule', result.stderr)
 
