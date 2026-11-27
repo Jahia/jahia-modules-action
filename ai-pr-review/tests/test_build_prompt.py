@@ -315,7 +315,7 @@ class BuildPromptTest(unittest.TestCase):
         self.assertNotIn('No git reads', result.stderr)
 
     def test_a_checkout_path_that_the_agent_cannot_type_adds_no_git_rule(self):
-        for name in ('my work', 'star*'):
+        for name in ('my work', 'star*', 'café', 'dollar$sign', "quote'mark", 'comma,list'):
             with self.subTest(name=name):
                 checkout = os.path.join(self.root, name, 'example')
                 log_dir = os.path.join(self.root, 'logs')
