@@ -21,7 +21,9 @@ GIT_FENCES = ('*--output*', 'grep *O*', 'grep *--op*', "*'*", '*"*', f'*{BACKSLA
 # The characters of a checkout path that the git rules accept: none of them needs a quote or a backslash.
 TYPABLE_PATH = re.compile(r'[A-Za-z0-9._/@+-]+')
 # A deny rule such as `git -C * push *` refuses a `git -C` read that has the word `push` as an argument.
-DENIED_GIT_WORD = re.compile(r'Bash\(git -C \* ([^\s*)]+)(?: \*)?\)')
+GIT_WRITE_RULE = re.compile(r'Bash\(git -C \* ([^\s*)]+)(?: \*)?\)')
+# Claude Code reads a rule that mixes a `*` with the trailing `:*` as a prefix that matches nothing.
+DEAD_RULE = re.compile(r'Bash\(([^)]*\*[^)]*):\*\)')
 
 log_dir = os.path.realpath(sys.argv[1])
 pr_url = os.environ['PR_URL']
@@ -61,11 +63,7 @@ if os.environ.get('REVIEW_ROUND'):
 
 
 def split_tools(value):
-    """Split an --allowedTools/--disallowedTools value into (plain tools, shell commands).
-
-    Entries are comma-separated, but a `Bash(...)` entry may itself contain commas, so
-    the split tracks parenthesis depth rather than calling str.split(',').
-    """
+    # A `Bash(...)` entry may hold a comma, so the split tracks the depth of the parentheses.
     entries, depth, current = [], 0, ''
     for char in value:
         if char == ',' and depth == 0:
@@ -78,6 +76,8 @@ def split_tools(value):
 
     plain, shell = [], []
     for entry in (e for e in entries if e):
+        if DEAD_RULE.fullmatch(entry):
+            continue
         match = re.fullmatch(r'Bash\((.*)\)', entry)
         if match:
             # `git log:*` and `git log *` are a prefix, which the prompt marks with ` …`;
@@ -89,11 +89,14 @@ def split_tools(value):
     return plain, shell
 
 
-def compare_head(path: str, reviewed_sha: str) -> str:
+def find_checkout_refusal(path: str, reviewed_sha: str) -> str:
     if not reviewed_sha:
         return 'the pre-fetch step read no reviewed head'
-    result = subprocess.run(['git', '-C', path, 'rev-parse', '--show-toplevel', '--verify', 'HEAD'],
-                            capture_output=True, text=True)
+    try:
+        result = subprocess.run(['git', '-C', path, 'rev-parse', '--show-toplevel', '--verify', 'HEAD'],
+                                capture_output=True, text=True)
+    except OSError as error:
+        return f'git cannot read the head of the checkout {path}: {error}'
     if result.returncode:
         lines = [line.strip() for line in result.stderr.splitlines() if line.strip()]
         errors = [line for line in lines if line.startswith(('fatal:', 'error:'))]
@@ -101,7 +104,7 @@ def compare_head(path: str, reviewed_sha: str) -> str:
         return f'git cannot read the head of the checkout {path}: {error}'
     top, _, head = result.stdout.rstrip('\n').rpartition('\n')
     # git searches the parent directories, so a plain directory gives the head of an enclosing repository.
-    if os.path.realpath(top) != os.path.realpath(path):
+    if not os.path.samefile(top, path):
         return f'the checkout {path} is no repository of its own: git reads the one at {top}'
     if head != reviewed_sha:
         return f'the checkout {path} is at {head}, not at the reviewed head {reviewed_sha}'
@@ -110,13 +113,13 @@ def compare_head(path: str, reviewed_sha: str) -> str:
 
 # The checkout path as the README of the context names it, which is the text the agent types.
 checkout = os.environ.get('CHECKOUT', '')
-head_mismatch = compare_head(checkout, os.environ.get('REVIEWED_SHA', '')) if checkout else ''
+checkout_refusal = find_checkout_refusal(checkout, os.environ.get('REVIEWED_SHA', '')) if checkout else ''
 typable = TYPABLE_PATH.fullmatch(checkout) is not None
-if head_mismatch:
-    print(f'::warning title=No git reads::{head_mismatch}', file=sys.stderr)
+if checkout_refusal:
+    print(f'::warning title=No git reads::{checkout_refusal}', file=sys.stderr)
 elif checkout and not typable:
     print(f'::warning title=No git reads::the agent cannot type the checkout path {checkout}', file=sys.stderr)
-allow_git_reads = bool(checkout) and typable and not head_mismatch
+allow_git_reads = bool(checkout) and typable and not checkout_refusal
 # A literal path, because a `*` before the subcommand matches a global option that runs a program.
 git_allowed = [f'Bash(git -C {checkout} {verb}:*)' for verb in GIT_READS] if allow_git_reads else []
 git_denied = [f'Bash(git -C {checkout} {fence})' for fence in GIT_FENCES] if allow_git_reads else []
@@ -138,10 +141,10 @@ disallowed_tools = ','.join(filter(None, [
 ]))
 denied_plain, denied_shell = split_tools(disallowed_tools)
 denied_shell = [command.replace(BACKSLASH, '\\') for command in denied_shell]
-denied_git_words = list(dict.fromkeys(DENIED_GIT_WORD.findall(disallowed_tools)))
-# Claude Code reads a rule that mixes a `*` with the trailing `:*` as a prefix that matches nothing.
-for rule in re.findall(r'Bash\([^)]*\*[^)]*:\*\)', f'{allowed_tools},{disallowed_tools}'):
-    print(f'::warning title=Dead permission rule::{rule} matches no command', file=sys.stderr)
+write_rule_words = list(dict.fromkeys(GIT_WRITE_RULE.findall(disallowed_tools)))
+for prefix in DEAD_RULE.findall(f'{allowed_tools},{disallowed_tools}'):
+    print(f'::warning title=Dead permission rule::Bash({prefix}:*) matches no command. '
+          f'Write Bash({prefix} *) and Bash({prefix}) instead.', file=sys.stderr)
 
 
 def bullets(commands):
@@ -201,16 +204,16 @@ if allow_git_reads:
         '  command holds no quote, backslash, `$`, backtick or brace, and a `git grep` holds no',
         '  uppercase `O`, so search the files with Grep.',
     ]
-    if denied_git_words:
+    if write_rule_words:
         surface += [
             '  The deny list can also refuse a `git -C` read that has one of these words as an argument,',
-            f"  so search such a word with Grep: {', '.join(f'`{word}`' for word in denied_git_words)}.",
+            f"  so search such a word with Grep: {', '.join(f'`{word}`' for word in write_rule_words)}.",
         ]
     surface += [
         '  The clone is blobless, so `blame`, `log -p` and a `show` of an older commit fetch each',
         '  older file from GitHub, one by one: read `diff.patch` first.',
     ]
-elif head_mismatch:
+elif checkout_refusal:
     surface += [
         f'  `git` reads no pull request: the run cannot show that the checkout at `{checkout}`',
         '  is at the reviewed head, so review none of its files. Read the change and its history',

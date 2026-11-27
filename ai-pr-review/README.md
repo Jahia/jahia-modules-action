@@ -209,9 +209,11 @@ these files:
   `README.md` of the context names it. The prefetch reads these files in batches, and the
   `README.md` of the context names a batch that it could not read.
 
-The diff, the checkout and the review all name the head that `pr.json` reads, so a push during the
-run stays in the next `delta.patch`. The prep step passes that head to the submit step as a step
-output, because the agent can write the files of the log directory. When GitHub refuses that head,
+The diff and the review name the head that `pr.json` reads, so a push during the run stays in the
+next `delta.patch`. The checkout is at that head when the pre-fetch step fetched it, and the git
+reads of the checkout run only at that head, as a paragraph below states. The prep step passes that
+head to the submit step as a step output, because the agent can write the files of the log
+directory. When GitHub refuses that head,
 for example after a force-push during the run, the submit step fails and the review request stays
 pending. The `README.md` of the context also names the account that posts the reviews, because a
 review of another account can carry the marker too.
@@ -336,6 +338,9 @@ cases:
   `._/@+-`, such as a space. The agent then reads the files of the checkout with Read, Grep and
   Glob.
 
+The script reads the head of the checkout itself, because the pre-fetch step keeps an existing
+checkout directory as it is and reads no head of it.
+
 The pre-fetch step can make no checkout when `prefetch_checkout` is true. The prep step then
 prints a warning, and the system prompt states that the run has no checkout.
 
@@ -350,8 +355,9 @@ The prep step creates the checkout, and a pull request cannot set its git config
 Each `git -C` write of the deny list carries two rules, such as `git -C * push *` and
 `git -C * push`. A rule that mixes a `*` with the trailing `:*`, such as `git -C * push:*`, is a
 literal prefix and matches no command. The script prints a warning for each such rule of the two
-lists. These write rules also refuse a git read with `push`, `commit`, `switch`, `checkout`,
-`reset` or `remote` as a word of its arguments, such as `git -C <checkout> grep -n checkout`. The
+lists, with the two rules that replace it, and leaves the rule out of the system prompt. These write
+rules also refuse a git read with `push`, `commit`, `switch`, `checkout`, `reset` or `remote` as a
+word of its arguments, such as `git -C <checkout> grep -n checkout`. The
 system prompt names each word that such a rule refuses, so the agent searches it with the Grep tool.
 A rule matches the text of a command, and Claude Code documents that a deny rule is no security
 boundary.
