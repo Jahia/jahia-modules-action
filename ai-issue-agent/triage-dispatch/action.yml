@@ -12,6 +12,10 @@ inputs:
     description: '"issue" or "pull_request": what the guard says the session works.'
     required: false
     default: 'issue'
+  trigger:
+    description: 'The path that raised the request: mention (an @jahia-ai comment), review (an AI review request) or summary (a TL;DR label).'
+    required: false
+    default: 'mention'
   remaining_seconds:
     description: 'Seconds left in the budget of the thread, from the guard.'
     required: false
@@ -47,7 +51,11 @@ inputs:
 
 outputs:
   dispatched:
-    description: '"true" once the execution workflow was dispatched, and "false" otherwise. The caller runs the session inline on "false".'
+    description: '"true" once the execution workflow was dispatched, and "false" otherwise. The caller runs the session inline on "false", unless `refused` is "true".'
+  refused:
+    description: '"true" when the triage refused the request as harmful. Nothing was dispatched, and the caller must not run the session inline either.'
+  refusal_reason:
+    description: 'Why the request was refused, and empty otherwise.'
   run_id:
     description: 'The id of the dispatched workflow run, and empty when nothing was dispatched or the response did not carry it.'
   run_url:

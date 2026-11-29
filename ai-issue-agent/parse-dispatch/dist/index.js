@@ -25826,6 +25826,7 @@ const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => 
     }
     const kind = target === 'pull_request' ? 'pull' : 'issues';
     return {
+        trigger: text('trigger', /^(mention|review|summary)$/, 'mention'),
         runs_on: JSON.stringify(runsOn),
         timeout_minutes: String(timeout),
         model: text('model', /^[A-Za-z0-9._:/-]{0,100}$/, 'opus'),
@@ -25848,6 +25849,7 @@ exports.validatePayload = validatePayload;
 // for which thread.
 const renderSummary = (outputs, promptLength) => {
     const keys = [
+        'trigger',
         'runs_on',
         'timeout_minutes',
         'model',

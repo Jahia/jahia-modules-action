@@ -27,6 +27,7 @@ const valid = (overrides: Record<string, unknown> = {}): Record<string, unknown>
 describe('validatePayload, accepted payloads', () => {
   it('takes the defaults for a minimal payload', () => {
     expect(run(valid())).toEqual({
+      trigger: 'mention',
       runs_on: '["self-hosted","default"]',
       timeout_minutes: '65',
       model: 'opus',
@@ -251,5 +252,17 @@ describe('renderSummary', () => {
     expect(summary).toContain('### AI agent execution')
     expect(summary).toContain('| timeout_minutes | `65` |')
     expect(summary).toContain('| prompt length | 11 characters |')
+  })
+})
+
+describe('the trigger of the payload', () => {
+  it('defaults to mention and accepts the two other triggers', () => {
+    expect(run(valid()).trigger).toBe('mention')
+    expect(run(valid({ trigger: 'review' })).trigger).toBe('review')
+    expect(run(valid({ trigger: 'summary' })).trigger).toBe('summary')
+  })
+
+  it('refuses a trigger outside the three', () => {
+    expect(() => run(valid({ trigger: 'deploy' }))).toThrow('trigger')
   })
 })

@@ -120,14 +120,21 @@ token the `add-to-project` jobs already use, not the agent account's issue token
 
 ## Dispatched sessions
 
+The triage that builds a payload can also refuse a request that directs harm, such as the
+exposure of a secret: the `triage-dispatch` action then outputs `refused` instead of dispatching,
+the caller runs no inline session either, and its workflow posts the `refusal_reason` on the
+thread. The screen lives in the `jahia-ai-triage` skill of cortex.
+
 `.github/workflows/reusable-ai-agent-execution.yml` runs one session detached from the guard.
 A caller started by `workflow_dispatch`, such as the synced `delivery-ai-agent.yml` of
 `Jahia/.github`, passes two inputs: `payload`, a JSON object, and `prompt`, a text. The workflow
 has two jobs. The `plan` job validates the payload on `ubuntu-slim`, with the
 `parse-dispatch` action of this directory, whose tests are in `__tests__/validatePayload.test.ts`.
-The `agent` job then runs on the labels of the runner flavour and with the timeout that the payload
-names, because `runs-on` and `timeout-minutes` cannot be computed from a JSON string inside the job
-that uses them.
+The job of the payload's `trigger` then runs on the labels of the runner flavour and with the
+timeout that the payload names, because `runs-on` and `timeout-minutes` cannot be computed from a
+JSON string inside the job that uses them. A `mention` runs the `agent` job, a `review` runs the
+`ai-pr-review` action and a `summary` runs the `ai-tldr` action, each with the steps of its former
+inline job; only the `agent` job finalizes a lock and a ledger.
 
 ### Runner flavours
 
@@ -149,6 +156,7 @@ The payload, version 1. Only `origin` is required.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `version` | integer | `1` | Contract version. Another value fails the `plan` job. |
+| `trigger` | `mention`, `review` or `summary` | `mention` | The path that raised the request, which picks the job that runs: the agent session, the AI review or the TL;DR. |
 | `runner` | string | `default` | A flavour of [the runner list](#runner-flavours), whose labels become `runs-on` of the `agent` job. Any other value fails the `plan` job. `self-hosted` and the exact labels of a flavour, the older spellings, still resolve. |
 | `timeout_minutes` | integer, 6 to 360 | `65` | `timeout-minutes` of the `agent` job. The agent stops 5 minutes before it, so the artifacts upload. |
 | `model` | string | `opus` | An alias the gateway maps, or a model name it serves verbatim. Empty keeps the CLI default. |

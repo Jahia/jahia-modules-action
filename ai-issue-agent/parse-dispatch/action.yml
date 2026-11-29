@@ -10,6 +10,8 @@ inputs:
     required: true
 
 outputs:
+  trigger:
+    description: 'The trigger of the session: mention, review or summary. The execution workflow starts the job of that trigger.'
   runs_on:
     description: 'The runner labels of the flavour that the payload names, as a JSON list, from ai-issue-agent/src/runners.ts.'
   timeout_minutes:
