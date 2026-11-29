@@ -139,7 +139,6 @@ describe('isDecision', () => {
     ['a runner that is not a name', { runner: ['self-hosted'] }],
     ['an unknown model', { model: 'gpt' }],
     ['a timeout that is a string', { timeout_minutes: '25' }],
-    ['an origin without a comment id', { origin: { repo: 'a/b', number: 1, kind: 'issue' } }],
   ])('refuses %s', (_name, override) => {
     expect(isDecision({ ...DECISION, ...override })).toBe(false)
   })
@@ -148,5 +147,18 @@ describe('isDecision', () => {
     expect(isDecision(null)).toBe(false)
     expect(isDecision([DECISION])).toBe(false)
     expect(isDecision('decision')).toBe(false)
+  })
+})
+
+describe('isDecision, the refusal and the comment', () => {
+  it('accepts a refusal that names its reason, and refuses one that does not', () => {
+    const refused = { ...DECISION, outcome: 'refused', refusal_reason: 'Harmful.' }
+    expect(isDecision(refused)).toBe(true)
+    expect(isDecision({ ...DECISION, outcome: 'refused' })).toBe(false)
+  })
+
+  it('accepts an origin without a comment id', () => {
+    const origin = { repo: 'Jahia/sandbox', number: 721, kind: 'pull_request' }
+    expect(isDecision({ ...DECISION, origin })).toBe(true)
   })
 })

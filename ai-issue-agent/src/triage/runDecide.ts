@@ -24,13 +24,15 @@ const isOrigin = (value: unknown): boolean =>
   typeof value.repo === 'string' &&
   Number.isInteger(value.number) &&
   (value.kind === 'issue' || value.kind === 'pull_request') &&
-  Number.isInteger(value.comment_id)
+  (value.comment_id === undefined || Number.isInteger(value.comment_id))
 
 // The tool validates a decision against its schema before it prints it. This guard checks only
 // the fields that the dispatch reads, so a change of the tool that drops one stops here.
 export const isDecision = (value: unknown): value is Decision =>
   isRecord(value) &&
-  (value.outcome === 'decision' || value.outcome === 'fallback') &&
+  (value.outcome === 'decision' ||
+    value.outcome === 'fallback' ||
+    (value.outcome === 'refused' && typeof value.refusal_reason === 'string')) &&
   isOrigin(value.origin) &&
   typeof value.runner === 'string' &&
   Number.isInteger(value.timeout_minutes) &&

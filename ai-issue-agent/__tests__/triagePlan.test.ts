@@ -19,6 +19,7 @@ const decision = (overrides: Partial<Decision> = {}): Decision => ({
 
 const input = (overrides: Partial<PlanInput> = {}): PlanInput => ({
   decision: decision(),
+  trigger: 'mention',
   origin: ORIGIN,
   request: { author: 'someone', body: '@jahia-ai please look at the runner' },
   guardRunId: 123456,
@@ -39,6 +40,7 @@ describe('planDispatch, a decision', () => {
     expect(plan.note).toBe('')
     expect(plan.payload).toEqual({
       version: 1,
+      trigger: 'mention',
       runner: 'default',
       timeout_minutes: 30,
       model: 'sonnet',
@@ -184,5 +186,22 @@ describe('planDispatch, the defaults of today', () => {
     expect(() =>
       planDispatch(input({ request: { author: 'someone', body: '' }, decision: null })),
     ).not.toThrow()
+  })
+})
+
+describe('planDispatch, the trigger and the refusal', () => {
+  it('names the trigger of the request in the payload', () => {
+    expect(planDispatch(input({ trigger: 'review' })).payload.trigger).toBe('review')
+  })
+
+  it('throws on a refusal, which the caller must answer before it plans', () => {
+    const refused = decision({ outcome: 'refused', refusal_reason: 'Harmful.' })
+    expect(() => planDispatch(input({ decision: refused }))).toThrow('refusal')
+  })
+
+  it('writes the request line without a comment id when the origin has none', () => {
+    const origin = { repo: 'Jahia/sandbox', number: 721, kind: 'pull_request' as const }
+    const plan = planDispatch(input({ origin, decision: decision({ origin }) }))
+    expect(plan.prompt).toContain('The request, verbatim (someone):')
   })
 })

@@ -105,3 +105,51 @@ describe('buildContext', () => {
     expect(buildContext(parsed, 0).remaining_budget_seconds).toBe(0)
   })
 })
+
+const reviewEvent = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  pull_request: {
+    number: 902,
+    title: 'fix: close the pool',
+    body: 'Closes the pool.',
+    labels: [{ name: 'bug' }],
+  },
+  sender: { login: 'someone' },
+  repository: { full_name: 'Jahia/sandbox', default_branch: 'main' },
+  ...overrides,
+})
+
+describe('readEvent of a review request and of a label', () => {
+  it('reads the pull request of a review request, with a synthesized request and no comment', () => {
+    const parsed = readEvent(reviewEvent(), 'issue', 'review')
+    expect(parsed.origin).toEqual({ repo: 'Jahia/sandbox', number: 902, kind: 'pull_request' })
+    expect(parsed.request).toContain('review of this pull request')
+    expect(parsed.author).toBe('someone')
+  })
+
+  it('reads the issue of a label event, and its kind comes from the event', () => {
+    const event = {
+      issue: { number: 903, title: 't', body: 'b', labels: [] },
+      sender: { login: 'someone' },
+      repository: { full_name: 'Jahia/sandbox', default_branch: 'main' },
+    }
+    const parsed = readEvent(event, 'issue', 'summary')
+    expect(parsed.origin).toEqual({ repo: 'Jahia/sandbox', number: 903, kind: 'issue' })
+    expect(parsed.request).toContain('TL;DR')
+  })
+
+  it('refuses an event that carries no thread', () => {
+    expect(() => readEvent({ repository: { full_name: 'Jahia/x' } }, 'issue', 'review')).toThrow(
+      'no thread',
+    )
+  })
+})
+
+describe('buildContext and the trigger', () => {
+  it('sends no trigger field for a mention, and names the two others', () => {
+    const parsed = readEvent(event(), 'issue')
+    expect('trigger' in buildContext(parsed, 600)).toBe(false)
+    expect(buildContext(readEvent(reviewEvent(), 'issue', 'review'), 600, 'review').trigger).toBe(
+      'review',
+    )
+  })
+})

@@ -4,7 +4,7 @@ import * as core from '@actions/core'
 import * as github from '@actions/github'
 import { buildContext, readEvent } from './context'
 import { dispatchWorkflow } from './dispatch'
-import type { DispatchPlan } from './plan'
+import type { DispatchPlan, Trigger } from './plan'
 import { planDispatch } from './plan'
 import { runDecide } from './runDecide'
 
@@ -32,13 +32,24 @@ const summarize = async (plan: DispatchPlan, facts: Record<string, string>): Pro
     .write()
 }
 
+const readTrigger = (): Trigger => {
+  const value = core.getInput('trigger') || 'mention'
+  if (value !== 'mention' && value !== 'review' && value !== 'summary') {
+    throw new Error(`trigger must be mention, review or summary, got ${JSON.stringify(value)}`)
+  }
+  return value
+}
+
 const run = async (): Promise<void> => {
   core.setOutput('dispatched', 'false')
   core.setOutput('run_id', '')
   core.setOutput('run_url', '')
+  core.setOutput('refused', 'false')
+  core.setOutput('refusal_reason', '')
   try {
     const cortexPath = core.getInput('cortex_path', { required: true })
     const token = core.getInput('github_token', { required: true })
+    const trigger = readTrigger()
     const kind = core.getInput('target') === 'pull_request' ? 'pull_request' : 'issue'
     const budgetSeconds = Number(core.getInput('budget_seconds') || '60')
     const timeoutJobMinutes = Number(core.getInput('timeout_job') || '65')
@@ -47,7 +58,7 @@ const run = async (): Promise<void> => {
 
     // event_path lets a test feed a synthetic event. A real run reads the event of the workflow.
     const eventPath = core.getInput('event_path') || (process.env.GITHUB_EVENT_PATH ?? '')
-    const parsed = readEvent(JSON.parse(readFileSync(eventPath, 'utf8')) as unknown, kind)
+    const parsed = readEvent(JSON.parse(readFileSync(eventPath, 'utf8')) as unknown, kind, trigger)
     // The proof of concept runs where the request was made. A decision may name another
     // repository, and it is logged, but nothing runs there until the check of write access exists.
     if (parsed.origin.repo.toLowerCase() !== repository.toLowerCase()) {
@@ -58,13 +69,14 @@ const run = async (): Promise<void> => {
     const directory = join(cortexPath, 'scratchpad', 'jahia-ai-triage')
     mkdirSync(directory, { recursive: true })
     const contextPath = join(directory, 'context.json')
-    writeFileSync(contextPath, JSON.stringify(buildContext(parsed, remainingSeconds)))
+    writeFileSync(contextPath, JSON.stringify(buildContext(parsed, remainingSeconds, trigger)))
 
     const started = Date.now()
     const result = await runDecide({
       command: join(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
       args: [
         'decide',
+        '--refusals',
         '--context',
         contextPath,
         '--budget-seconds',
@@ -79,8 +91,29 @@ const run = async (): Promise<void> => {
     const triageSeconds = Math.round((Date.now() - started) / 1000)
     if (!result.ok) core.warning(`The triage gave no decision: ${result.reason}`)
 
+    const decision = result.ok ? result.decision : null
+    // A refusal runs nowhere: nothing dispatches, and the caller's jobs read `refused` and run no
+    // inline session either. The aftermath, a comment and the release of a lock, is the caller's.
+    if (decision !== null && decision.outcome === 'refused') {
+      const reason = decision.refusal_reason ?? decision.reason
+      core.setOutput('refused', 'true')
+      core.setOutput('refusal_reason', reason)
+      core.setOutput('source', 'refused')
+      core.setOutput('triage_seconds', String(triageSeconds))
+      core.notice(`Refused, so no session runs: ${reason}`)
+      try {
+        await core.summary
+          .addRaw(['### AI agent triage', '', `Refused: ${reason}`, ''].join('\n'))
+          .write()
+      } catch (error) {
+        core.warning(`The triage summary was not written: ${String(error)}`)
+      }
+      return
+    }
+
     const plan = planDispatch({
-      decision: result.ok ? result.decision : null,
+      decision,
+      trigger,
       origin: parsed.origin,
       request: { author: parsed.author, body: parsed.request },
       guardRunId: Number(process.env.GITHUB_RUN_ID ?? '0'),
@@ -117,7 +150,6 @@ const run = async (): Promise<void> => {
     )
 
     try {
-      const decision = result.ok ? result.decision : null
       await summarize(plan, {
         source: plan.source,
         run: dispatched.url === '' ? '(unknown)' : `[${dispatched.id}](${dispatched.url})`,

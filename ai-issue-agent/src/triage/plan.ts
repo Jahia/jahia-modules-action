@@ -18,12 +18,16 @@ export interface Origin {
   repo: string
   number: number
   kind: 'issue' | 'pull_request'
-  comment_id: number
+  // Absent for a request that a label or a review request raises, which has no comment.
+  comment_id?: number
 }
+
+// The path that raised the request, never the kind of work asked. A mention is the default.
+export type Trigger = 'mention' | 'review' | 'summary'
 
 // The fields of a decision of jahia-ai-triage that the dispatch reads.
 export interface Decision {
-  outcome: 'decision' | 'fallback'
+  outcome: 'decision' | 'fallback' | 'refused'
   origin: Origin
   persona: Persona | null
   // A flavour name of the runner list: the plan refuses one the triage may not pick.
@@ -34,11 +38,13 @@ export interface Decision {
   prompt_brief: string
   reason: string
   fallback_reason: string | null
+  refusal_reason?: string | null
 }
 
 export interface PlanInput {
   // Null when the triage could not run at all: the plan then holds the default parameters.
   decision: Decision | null
+  trigger: Trigger
   origin: Origin
   request: { author: string; body: string }
   guardRunId: number
@@ -88,7 +94,9 @@ const requestBlock = (input: PlanInput): string => {
     body.length > MAX_REQUEST_CHARACTERS
       ? `${body.slice(0, MAX_REQUEST_CHARACTERS)}\n\n[the request was cut here]`
       : body
-  return `The request, verbatim (${author}, comment ${String(input.origin.comment_id)}):\n\n${cut}`
+  const comment =
+    input.origin.comment_id === undefined ? '' : `, comment ${String(input.origin.comment_id)}`
+  return `The request, verbatim (${author}${comment}):\n\n${cut}`
 }
 
 const buildPayload = (
@@ -96,6 +104,7 @@ const buildPayload = (
   parameters: { runner: string; timeoutMinutes: number; model: string },
 ): Record<string, unknown> => ({
   version: 1,
+  trigger: input.trigger,
   runner: parameters.runner,
   timeout_minutes: clamp(
     Math.min(parameters.timeoutMinutes, input.timeoutJobMinutes),
@@ -155,6 +164,9 @@ const defaultPlan = (
 export const planDispatch = (input: PlanInput): DispatchPlan => {
   const { decision } = input
   if (decision === null) return defaultPlan(input, 'default', 'the triage returned nothing usable')
+  // The caller answers a refusal before it plans, so one that reaches the plan is a defect: the
+  // throw lands in the caller's catch, nothing dispatches, and the inline path stays gated.
+  if (decision.outcome === 'refused') throw new Error('a refusal must not reach the plan')
   if (decision.outcome === 'fallback') {
     return defaultPlan(
       input,

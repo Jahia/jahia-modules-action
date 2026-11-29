@@ -63,6 +63,16 @@ on:
         type: string
         required: false
         default: "litellm-prod.int.jahia.com"
+      triage_runner:
+        description: "Runner label of the triage job, which only runs in a repository that sets the variable AI_AGENT_DISPATCH to true."
+        type: string
+        required: false
+        default: "ai-triage"
+      dispatch_workflow:
+        description: "File name of the execution workflow that the triage dispatches, in this repository."
+        type: string
+        required: false
+        default: "delivery-ai-agent.yml"
 
 jobs:
   # Cheap LLM-free guard: only proceed while the review request is still pending.
@@ -94,10 +104,93 @@ jobs:
           message: |
             🤖 Review request received — waiting for a runner. Follow the [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}); this comment will be replaced by the review.
 
+
+  # Opt-in, per repository: only a repository that sets the variable AI_AGENT_DISPATCH to true
+  # gets this job. The triage confirms the near-fixed parameters of this trigger and dispatches
+  # the execution workflow of the repository with them. It never decides whether the job runs,
+  # only how and where. When it cannot dispatch, `dispatched` is not true and the inline job
+  # below runs as it always did, so a failed or late triage costs no more than the path it
+  # replaces. A `refused` triage runs nothing at all: the request was screened as harmful.
+  triage:
+    name: Triage and dispatch the session
+    needs: check-request
+    if: needs.check-request.outputs.eligible == 'true' && vars.AI_AGENT_DISPATCH == 'true'
+    runs-on: ${{ inputs.triage_runner }}
+    # The triage holds a 60-second budget of its own. This bounds a job that never starts it.
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      dispatched: ${{ steps.dispatch.outputs.dispatched }}
+      refused: ${{ steps.dispatch.outputs.refused }}
+    steps:
+      - name: Open the mTLS tunnel to internal Jahia services
+        uses: jahia/jahia-modules-action/mtls-tunnel@v2
+        with:
+          hosts: ${{ inputs.tunnel_hosts }}
+          ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
+          bastion: ${{ vars.INFRAJAHIA_MTLS_BASTION }}
+          server-name: ci-egress.jahia.com
+          audience: jahia-ci-egress
+          step-root: ${{ secrets.INFRAJAHIA_MTLS_STEP_ROOT }}
+          server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
+          canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
+
+      # The triage call is the smoke test, and the fallback covers its failure, so both model
+      # round trips of the setup are skipped. The warm runner already carries the CLI.
+      - name: Set up Claude Code and the cortex harness
+        id: setup
+        uses: jahia/jahia-modules-action/ai-agent-setup@v2
+        with:
+          claude_code_version: ${{ inputs.claude_code_version }}
+          reuse_installed_claude_code: "true"
+          skip_smoke_tests: "true"
+          anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
+          anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
+          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
+          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          cortex_ref: ${{ inputs.cortex_ref }}
+          cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
+          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+
+      - name: Decide how the session runs, and dispatch it
+        id: dispatch
+        uses: jahia/jahia-modules-action/ai-issue-agent/triage-dispatch@v2
+        with:
+          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          cortex_path: ${{ steps.setup.outputs.cortex_path }}
+          trigger: review
+          timeout_job: ${{ contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
+          model: ${{ inputs.model }}
+          cortex_ref: ${{ inputs.cortex_ref }}
+          dispatch_workflow: ${{ inputs.dispatch_workflow }}
+
+      # A refusal runs nothing, so the sticky status comment must say why the review never comes.
+      - name: Replace the status comment with the refusal
+        if: steps.dispatch.outputs.refused == 'true' && inputs.post_review
+        uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
+        with:
+          GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          header: ai-pr-review-status
+          number: ${{ github.event.pull_request.number }}
+          message: |
+            🛑 The review request was declined, and no review runs: ${{ steps.dispatch.outputs.refusal_reason }} The [triage run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) has the detail.
+
+  # The condition holds four cases, as in reusable-ai-issue-agent.yml: no triage (the variable is
+  # not set) or a triage that could not dispatch runs the review inline; a dispatched or refused
+  # triage runs nothing here. always() is needed because a skipped triage would skip this job.
   review:
     name: Review the PR with Claude Code
-    needs: check-request
-    if: needs.check-request.outputs.eligible == 'true'
+    needs: [check-request, triage]
+    if: >-
+      ${{ always()
+      && needs.check-request.result == 'success'
+      && needs.check-request.outputs.eligible == 'true'
+      && needs.triage.outputs.dispatched != 'true'
+      && needs.triage.outputs.refused != 'true' }}
     runs-on: ${{ inputs.instance_type }}
     # A pull request labelled `Long AI review` gets the longer budget. `join` then `contains`
     # matches a part of a label name, whatever its emoji and its casing. The same expression

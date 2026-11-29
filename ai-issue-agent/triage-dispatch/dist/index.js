@@ -30032,6 +30032,7 @@ const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => 
     }
     const kind = target === 'pull_request' ? 'pull' : 'issues';
     return {
+        trigger: text('trigger', /^(mention|review|summary)$/, 'mention'),
         runs_on: JSON.stringify(runsOn),
         timeout_minutes: String(timeout),
         model: text('model', /^[A-Za-z0-9._:/-]{0,100}$/, 'opus'),
@@ -30054,6 +30055,7 @@ exports.validatePayload = validatePayload;
 // for which thread.
 const renderSummary = (outputs, promptLength) => {
     const keys = [
+        'trigger',
         'runs_on',
         'timeout_minutes',
         'model',
@@ -30145,9 +30147,12 @@ const integer = (value, what) => {
     }
     return value;
 };
-const readEvent = (event, kind) => {
-    if (!isRecord(event))
-        throw new Error('the event is not an object');
+const labelNames = (value) => Array.isArray(value)
+    ? value
+        .map((label) => (isRecord(label) ? text(label.name) : text(label)))
+        .filter((name) => name !== '')
+    : [];
+const readMention = (event, kind) => {
     const { issue, comment, repository } = event;
     if (!isRecord(issue) || !isRecord(comment) || !isRecord(repository)) {
         throw new Error('the event is not an issue comment event');
@@ -30155,11 +30160,6 @@ const readEvent = (event, kind) => {
     const repo = text(repository.full_name);
     if (repo === '')
         throw new Error('the event names no repository');
-    const labels = Array.isArray(issue.labels)
-        ? issue.labels
-            .map((label) => (isRecord(label) ? text(label.name) : text(label)))
-            .filter((name) => name !== '')
-        : [];
     return {
         origin: {
             repo,
@@ -30168,19 +30168,55 @@ const readEvent = (event, kind) => {
             comment_id: integer(comment.id, 'comment id'),
         },
         title: text(issue.title),
-        labels,
+        labels: labelNames(issue.labels),
         body: text(issue.body),
         request: text(comment.body),
         author: isRecord(comment.user) ? text(comment.user.login) || '?' : '?',
         defaultBranch: text(repository.default_branch) || 'main',
     };
 };
+const REQUEST_OF_TRIGGER = {
+    review: 'A review of this pull request was requested from the AI reviewer account.',
+    summary: 'A TL;DR of this thread was requested through its label.',
+};
+// A review request or a label event: the thread is the pull request or the issue of the event, and
+// its kind comes from the event, because a label lands on both.
+const readThread = (event, trigger) => {
+    const thread = isRecord(event.pull_request) ? event.pull_request : event.issue;
+    const { repository } = event;
+    if (!isRecord(thread) || !isRecord(repository)) {
+        throw new Error(`the event carries no thread for a ${trigger}`);
+    }
+    const repo = text(repository.full_name);
+    if (repo === '')
+        throw new Error('the event names no repository');
+    return {
+        origin: {
+            repo,
+            number: integer(thread.number, 'thread number'),
+            kind: isRecord(event.pull_request) ? 'pull_request' : 'issue',
+        },
+        title: text(thread.title),
+        labels: labelNames(thread.labels),
+        body: text(thread.body),
+        request: REQUEST_OF_TRIGGER[trigger],
+        author: isRecord(event.sender) ? text(event.sender.login) || '?' : '?',
+        defaultBranch: text(repository.default_branch) || 'main',
+    };
+};
+const readEvent = (event, kind, trigger = 'mention') => {
+    if (!isRecord(event))
+        throw new Error('the event is not an object');
+    return trigger === 'mention' ? readMention(event, kind) : readThread(event, trigger);
+};
 exports.readEvent = readEvent;
 // The limits of the schema of the context. The tool cuts a longer text too, and a cut here keeps a
 // long thread from being refused for its length.
 const MAX_BODY = 4000;
 const MAX_REQUEST = 2000;
-const buildContext = (parsed, remainingSeconds) => ({
+// A mention sends no trigger field, so its context stays the one a cortex without the field accepts.
+const buildContext = (parsed, remainingSeconds, trigger = 'mention') => ({
+    ...(trigger === 'mention' ? {} : { trigger }),
     runners: (0, runners_1.selectableRunners)(),
     origin: parsed.origin,
     title: parsed.title,
@@ -30303,13 +30339,23 @@ const summarize = async (plan, facts) => {
     ].join('\n'))
         .write();
 };
+const readTrigger = () => {
+    const value = core.getInput('trigger') || 'mention';
+    if (value !== 'mention' && value !== 'review' && value !== 'summary') {
+        throw new Error(`trigger must be mention, review or summary, got ${JSON.stringify(value)}`);
+    }
+    return value;
+};
 const run = async () => {
     core.setOutput('dispatched', 'false');
     core.setOutput('run_id', '');
     core.setOutput('run_url', '');
+    core.setOutput('refused', 'false');
+    core.setOutput('refusal_reason', '');
     try {
         const cortexPath = core.getInput('cortex_path', { required: true });
         const token = core.getInput('github_token', { required: true });
+        const trigger = readTrigger();
         const kind = core.getInput('target') === 'pull_request' ? 'pull_request' : 'issue';
         const budgetSeconds = Number(core.getInput('budget_seconds') || '60');
         const timeoutJobMinutes = Number(core.getInput('timeout_job') || '65');
@@ -30317,7 +30363,7 @@ const run = async () => {
         const repository = process.env.GITHUB_REPOSITORY ?? '';
         // event_path lets a test feed a synthetic event. A real run reads the event of the workflow.
         const eventPath = core.getInput('event_path') || (process.env.GITHUB_EVENT_PATH ?? '');
-        const parsed = (0, context_1.readEvent)(JSON.parse((0, node_fs_1.readFileSync)(eventPath, 'utf8')), kind);
+        const parsed = (0, context_1.readEvent)(JSON.parse((0, node_fs_1.readFileSync)(eventPath, 'utf8')), kind, trigger);
         // The proof of concept runs where the request was made. A decision may name another
         // repository, and it is logged, but nothing runs there until the check of write access exists.
         if (parsed.origin.repo.toLowerCase() !== repository.toLowerCase()) {
@@ -30327,12 +30373,13 @@ const run = async () => {
         const directory = (0, node_path_1.join)(cortexPath, 'scratchpad', 'jahia-ai-triage');
         (0, node_fs_1.mkdirSync)(directory, { recursive: true });
         const contextPath = (0, node_path_1.join)(directory, 'context.json');
-        (0, node_fs_1.writeFileSync)(contextPath, JSON.stringify((0, context_1.buildContext)(parsed, remainingSeconds)));
+        (0, node_fs_1.writeFileSync)(contextPath, JSON.stringify((0, context_1.buildContext)(parsed, remainingSeconds, trigger)));
         const started = Date.now();
         const result = await (0, runDecide_1.runDecide)({
             command: (0, node_path_1.join)(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
             args: [
                 'decide',
+                '--refusals',
                 '--context',
                 contextPath,
                 '--budget-seconds',
@@ -30347,8 +30394,29 @@ const run = async () => {
         const triageSeconds = Math.round((Date.now() - started) / 1000);
         if (!result.ok)
             core.warning(`The triage gave no decision: ${result.reason}`);
+        const decision = result.ok ? result.decision : null;
+        // A refusal runs nowhere: nothing dispatches, and the caller's jobs read `refused` and run no
+        // inline session either. The aftermath, a comment and the release of a lock, is the caller's.
+        if (decision !== null && decision.outcome === 'refused') {
+            const reason = decision.refusal_reason ?? decision.reason;
+            core.setOutput('refused', 'true');
+            core.setOutput('refusal_reason', reason);
+            core.setOutput('source', 'refused');
+            core.setOutput('triage_seconds', String(triageSeconds));
+            core.notice(`Refused, so no session runs: ${reason}`);
+            try {
+                await core.summary
+                    .addRaw(['### AI agent triage', '', `Refused: ${reason}`, ''].join('\n'))
+                    .write();
+            }
+            catch (error) {
+                core.warning(`The triage summary was not written: ${String(error)}`);
+            }
+            return;
+        }
         const plan = (0, plan_1.planDispatch)({
-            decision: result.ok ? result.decision : null,
+            decision,
+            trigger,
             origin: parsed.origin,
             request: { author: parsed.author, body: parsed.request },
             guardRunId: Number(process.env.GITHUB_RUN_ID ?? '0'),
@@ -30380,7 +30448,6 @@ const run = async () => {
         const where = dispatched.url === '' ? '' : `: run ${dispatched.id}, ${dispatched.url}`;
         core.notice(`Dispatched ${workflow} on ${runner}, ${String(plan.payload.timeout_minutes)} min, ${String(plan.payload.model)} (${plan.source})${where}`);
         try {
-            const decision = result.ok ? result.decision : null;
             await summarize(plan, {
                 source: plan.source,
                 run: dispatched.url === '' ? '(unknown)' : `[${dispatched.id}](${dispatched.url})`,
@@ -30436,10 +30503,12 @@ const requestBlock = (input) => {
     const cut = body.length > MAX_REQUEST_CHARACTERS
         ? `${body.slice(0, MAX_REQUEST_CHARACTERS)}\n\n[the request was cut here]`
         : body;
-    return `The request, verbatim (${author}, comment ${String(input.origin.comment_id)}):\n\n${cut}`;
+    const comment = input.origin.comment_id === undefined ? '' : `, comment ${String(input.origin.comment_id)}`;
+    return `The request, verbatim (${author}${comment}):\n\n${cut}`;
 };
 const buildPayload = (input, parameters) => ({
     version: 1,
+    trigger: input.trigger,
     runner: parameters.runner,
     timeout_minutes: clamp(Math.min(parameters.timeoutMinutes, input.timeoutJobMinutes), MIN_TIMEOUT_MINUTES, MAX_TIMEOUT_MINUTES),
     model: parameters.model,
@@ -30486,6 +30555,10 @@ const planDispatch = (input) => {
     const { decision } = input;
     if (decision === null)
         return defaultPlan(input, 'default', 'the triage returned nothing usable');
+    // The caller answers a refusal before it plans, so one that reaches the plan is a defect: the
+    // throw lands in the caller's catch, nothing dispatches, and the inline path stays gated.
+    if (decision.outcome === 'refused')
+        throw new Error('a refusal must not reach the plan');
     if (decision.outcome === 'fallback') {
         return defaultPlan(input, 'fallback', `the triage fell back: ${decision.fallback_reason ?? 'no reason'}`);
     }
@@ -30525,11 +30598,13 @@ const isOrigin = (value) => isRecord(value) &&
     typeof value.repo === 'string' &&
     Number.isInteger(value.number) &&
     (value.kind === 'issue' || value.kind === 'pull_request') &&
-    Number.isInteger(value.comment_id);
+    (value.comment_id === undefined || Number.isInteger(value.comment_id));
 // The tool validates a decision against its schema before it prints it. This guard checks only
 // the fields that the dispatch reads, so a change of the tool that drops one stops here.
 const isDecision = (value) => isRecord(value) &&
-    (value.outcome === 'decision' || value.outcome === 'fallback') &&
+    (value.outcome === 'decision' ||
+        value.outcome === 'fallback' ||
+        (value.outcome === 'refused' && typeof value.refusal_reason === 'string')) &&
     isOrigin(value.origin) &&
     typeof value.runner === 'string' &&
     Number.isInteger(value.timeout_minutes) &&
