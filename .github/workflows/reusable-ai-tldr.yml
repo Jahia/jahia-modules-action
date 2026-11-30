@@ -164,6 +164,17 @@ jobs:
           cortex_ref: ${{ inputs.cortex_ref }}
           dispatch_workflow: ${{ inputs.dispatch_workflow }}
 
+      # The triage runner is ephemeral: without this upload, the transcript of the triage session
+      # is discarded with it, and only the decision reason reaches the step summary.
+      - name: Upload the triage logs to GitHub
+        if: always() && steps.dispatch.outcome != 'skipped'
+        uses: jahia/jahia-modules-action/upload-artifact@v2
+        with:
+          destination: "github"
+          name: ai-triage-logs
+          path: ${{ steps.setup.outputs.cortex_path }}/scratchpad/jahia-ai-triage
+          retention-days: 2
+
       # A refusal runs nothing: say why, and remove the label so the thread does not retry itself.
       - name: Report the refusal and remove the label
         if: steps.dispatch.outputs.refused == 'true'
