@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as core from '@actions/core'
 import * as github from '@actions/github'
-import { buildContext, parseRemainingSeconds, readEvent } from './context'
+import { buildContext, readEvent } from './context'
 import { dispatchWorkflow } from './dispatch'
 import type { DispatchPlan, Trigger } from './plan'
 import { planDispatch } from './plan'
@@ -65,11 +65,10 @@ const run = async (): Promise<void> => {
       throw new Error(`the thread is in ${parsed.origin.repo}, not in ${repository}`)
     }
 
-    const remainingSeconds = parseRemainingSeconds(core.getInput('remaining_seconds'))
     const directory = join(cortexPath, 'scratchpad', 'jahia-ai-triage')
     mkdirSync(directory, { recursive: true })
     const contextPath = join(directory, 'context.json')
-    writeFileSync(contextPath, JSON.stringify(buildContext(parsed, remainingSeconds, trigger)))
+    writeFileSync(contextPath, JSON.stringify(buildContext(parsed, trigger)))
 
     const started = Date.now()
     const result = await runDecide({
@@ -118,7 +117,6 @@ const run = async (): Promise<void> => {
       request: { author: parsed.author, body: parsed.request },
       guardRunId: Number(process.env.GITHUB_RUN_ID ?? '0'),
       sessionIndex: Number(core.getInput('session_index') || '1'),
-      remainingSeconds,
       timeoutJobMinutes,
       defaultModel: core.getInput('model') || 'opus',
       cortexRef: core.getInput('cortex_ref') || 'main',
@@ -162,7 +160,6 @@ const run = async (): Promise<void> => {
         reason: decision?.reason ?? 'none',
         triage_seconds: String(triageSeconds),
         session_index: String(plan.payload.session_index),
-        remaining_seconds: String(plan.payload.remaining_seconds),
       })
     } catch (error) {
       core.warning(`The triage summary was not written: ${String(error)}`)

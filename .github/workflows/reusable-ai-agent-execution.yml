@@ -1,7 +1,9 @@
 # Detached, parameterized agent session. A caller that was started by `workflow_dispatch`
 # (typically the synced delivery-ai-agent.yml of Jahia/.github) passes two inputs: a JSON
 # `payload` that holds every value the workflow machinery reads before the agent exists, and
-# a `prompt` that holds the request. Both are produced upstream, by a triage or by hand.
+# a `prompt` that holds the request. Both are produced by the triage of
+# reusable-ai-request.yml, the only admitted dispatcher: the `plan` job refuses a run whose
+# actor is not the agent account.
 #
 # Two jobs, deliberately. A cheap `plan` job on ubuntu-slim parses and validates the payload,
 # because `runs-on` and `timeout-minutes` of the `agent` job cannot be computed from a JSON
@@ -21,7 +23,7 @@ on:
   workflow_call:
     inputs:
       payload:
-        description: "JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, remaining_seconds, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
+        description: "JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
         type: string
         required: true
       prompt:
@@ -54,7 +56,6 @@ jobs:
       origin_number: ${{ steps.parse.outputs.origin_number }}
       origin_target: ${{ steps.parse.outputs.origin_target }}
       session_index: ${{ steps.parse.outputs.session_index }}
-      remaining_seconds: ${{ steps.parse.outputs.remaining_seconds }}
       guard_run_id: ${{ steps.parse.outputs.guard_run_id }}
       cortex_ref: ${{ steps.parse.outputs.cortex_ref }}
       claude_code_version: ${{ steps.parse.outputs.claude_code_version }}
@@ -62,6 +63,23 @@ jobs:
       skip_smoke_tests: ${{ steps.parse.outputs.skip_smoke_tests }}
       reuse_claude_code: ${{ steps.parse.outputs.reuse_claude_code }}
     steps:
+      # Provenance, deterministic: the triage of reusable-ai-request.yml dispatches this
+      # workflow with the agent account's token, so a legitimate run always carries that
+      # account as its actor, and no other account can produce it without the token. Any other
+      # dispatch bypassed the gate (requester check, single-agent lock) and the triage (runner,
+      # model and timeout decision), so it is refused before the payload is read. A re-run of a
+      # legitimate run keeps the original actor and still passes; a test dispatches with the
+      # agent account's token, exactly as the triage does.
+      - name: Refuse a dispatch that bypassed the triage
+        if: github.actor != inputs.agent_login
+        shell: bash
+        env:
+          ACTOR: ${{ github.actor }}
+          AGENT_LOGIN: ${{ inputs.agent_login }}
+        run: |
+          echo "::error title=Dispatch outside the triage::this workflow only runs sessions that the AI triage dispatched through the $AGENT_LOGIN account, and this run was dispatched by $ACTOR. Mention @$AGENT_LOGIN on the issue or pull request instead."
+          exit 1
+
       # The payload and the prompt reach the action as inputs, which the runner passes through
       # the environment and never through a script text: they are strings a dispatcher typed.
       # Every field is checked against a strict pattern before it becomes an output, because an
@@ -165,7 +183,6 @@ jobs:
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ needs.plan.outputs.model }}
           agent_login: ${{ inputs.agent_login }}
-          remaining_seconds: ${{ needs.plan.outputs.remaining_seconds }}
           session_index: ${{ needs.plan.outputs.session_index }}
           # The action stops the agent a few minutes before this budget is up, so the
           # artifact uploads below still run with time to spare.
@@ -207,10 +224,10 @@ jobs:
           session_started_epoch: ${{ steps.session.outputs.started_epoch }}
           outcome: ${{ job.status }}
 
-  # An AI review dispatched by the triage of reusable-ai-pr-review.yml. The steps mirror its
-  # inline review job: only the runner, the timeout and the model come from the payload, and the
-  # review logic stays in the ai-pr-review action. No finalize: a review holds no lock and no
-  # ledger. The guard of the caller posted the sticky status comment this job updates.
+  # An AI review dispatched by the triage of reusable-ai-request.yml. Only the runner, the
+  # timeout and the model come from the payload, and the review logic stays in the
+  # ai-pr-review action. No finalize: a review holds no lock and no ledger. The gate of the
+  # caller posted the sticky status comment this job updates.
   review:
     name: Review the PR with Claude Code
     needs: plan
@@ -318,96 +335,3 @@ jobs:
           number: ${{ needs.plan.outputs.origin_number }}
           message: |
             ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the request stays pending. Re-request a review from this account to retry; the run's `ai-pr-review-logs` artifact has the detail.
-
-  # A TL;DR dispatched by the triage of reusable-ai-tldr.yml. The steps mirror its inline tldr
-  # job: the summary logic stays in the ai-tldr action, which also removes the label. No finalize:
-  # a TL;DR holds no lock and no ledger.
-  tldr:
-    name: Summarize the thread with Claude Code
-    needs: plan
-    if: needs.plan.outputs.trigger == 'summary'
-    runs-on: ${{ fromJSON(needs.plan.outputs.runs_on) }}
-    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout_minutes) }}
-    # One TL;DR at a time per thread: a label re-applied while one is in flight waits.
-    concurrency:
-      group: ai-tldr-${{ github.repository }}-${{ needs.plan.outputs.origin_number }}
-      cancel-in-progress: false
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - name: Open the mTLS tunnel to internal Jahia services
-        uses: jahia/jahia-modules-action/mtls-tunnel@v2
-        with:
-          hosts: ${{ inputs.tunnel_hosts }}
-          ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
-          bastion: ${{ vars.INFRAJAHIA_MTLS_BASTION }}
-          server-name: ci-egress.jahia.com
-          audience: jahia-ci-egress
-          step-root: ${{ secrets.INFRAJAHIA_MTLS_STEP_ROOT }}
-          server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
-          canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
-
-      - name: Set up Claude Code and the cortex harness
-        id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
-        with:
-          claude_code_version: ${{ needs.plan.outputs.claude_code_version }}
-          reuse_installed_claude_code: ${{ needs.plan.outputs.reuse_claude_code }}
-          skip_smoke_tests: ${{ needs.plan.outputs.skip_smoke_tests }}
-          anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
-          anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_TLDR }}
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
-          cortex_ref: ${{ needs.plan.outputs.cortex_ref }}
-          cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-
-      - name: Summarize the issue or pull request
-        id: tldr
-        uses: jahia/jahia-modules-action/ai-tldr@v2
-        with:
-          target_url: ${{ needs.plan.outputs.issue_url }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          cortex_path: ${{ steps.setup.outputs.cortex_path }}
-          model: ${{ needs.plan.outputs.model }}
-          debug: ${{ needs.plan.outputs.debug }}
-
-      # outcome != 'skipped': no logs exist when an earlier step already failed
-      - name: Upload TL;DR logs to GitHub
-        if: always() && steps.tldr.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "github"
-          name: ai-tldr-logs
-          path: ${{ runner.temp }}/tldr-logs
-          retention-days: 1
-
-      - name: Upload TL;DR logs to Jahia servers
-        if: always() && steps.tldr.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "jahia"
-          name: ai-tldr-logs
-          path: ${{ runner.temp }}/tldr-logs
-          retention-days: 7
-          ssh-key: ${{ secrets.BASTION_SSH_PRIVATE_KEY_JAHIACI }}
-
-      # The label is the retry handle: a failed run leaves it on, and a human sees why here.
-      - name: Report a failed TL;DR on the thread
-        if: failure()
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
-        env:
-          NUMBER: ${{ needs.plan.outputs.origin_number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          github-token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          script: |
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: Number(process.env.NUMBER),
-              body: `⚠️ The [TL;DR run](${process.env.RUN_URL}) failed before posting a summary. I left the label on — remove and re-apply it to retry.`,
-            })

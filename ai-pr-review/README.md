@@ -251,7 +251,6 @@ model under you on a CLI upgrade. Each duty therefore pins one:
 | Duty | Default | Why |
 |---|---|---|
 | [`ai-pr-review`](../ai-pr-review) | `opus` | Reading a diff for real defects is the reasoning-heaviest of the three |
-| [`ai-tldr`](../ai-tldr) | `sonnet` | Summarizing a thread that has already been read |
 | [`ai-incident-triage`](../ai-incident-triage) | `sonnet` | Reading logs and matching known failure signatures |
 
 The `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` variables that
@@ -449,11 +448,12 @@ job in the calling run down with it.
 ## How it runs
 
 All the logic lives in the
-[`reusable-ai-pr-review.yml`](../.github/workflows/reusable-ai-pr-review.yml) reusable
-workflow (guard job + agent job). The
-[`reusable-delivery-pr-chores.yml`](../.github/workflows/reusable-delivery-pr-chores.yml)
-workflow only holds the trigger condition — `review_requested` event, requested reviewer is
-`jahia-ai` or requested team is `engineering-ai` — and calls it. A repository opting in must,
+[`reusable-ai-request.yml`](../.github/workflows/reusable-ai-request.yml) reusable
+workflow, shared by every AI trigger: its `route` job holds the trigger condition —
+`review_requested` event, requested reviewer is `jahia-ai` or requested team is
+`engineering-ai` — plus the requester check, before the review guard and the agent job. The
+synced `delivery-ai-request.yml` of Jahia/.github calls it with no logic of its own. A
+repository opting in must,
 in its caller workflow:
 
 ```yaml
@@ -487,8 +487,8 @@ plus the mTLS bastion surface
 (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`, `INFRAJAHIA_MTLS_STEP_ROOT`,
 `INFRAJAHIA_MTLS_SERVER_CA`).
 
-Tuning inputs on `reusable-ai-pr-review.yml` (all optional — `reusable-delivery-pr-chores.yml`
-calls it with the defaults): `reviewer` (default `jahia-ai`), `reviewer_team` (default
-`engineering-ai`), `post_review` (default `true`;
-`false` = review mode), `model` (default `opus`), `instance_type`, `timeout_job`, `timeout_job_long`,
-`cortex_ref`, `claude_code_version`, `tunnel_hosts`.
+`reusable-ai-request.yml` takes no inputs: its one caller, the synced
+`delivery-ai-request.yml`, passes none, so every tunable (the reviewer account and team,
+the model, the timeouts, the harness ref) is a literal in that workflow, next to the step
+that uses it. Review mode (`post_review: false`) is an input of this action, not of that
+workflow.

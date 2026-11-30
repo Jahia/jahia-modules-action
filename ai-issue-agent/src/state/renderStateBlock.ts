@@ -48,17 +48,7 @@ export const renderStateBlock = (state: AgentState): string => {
   }
   lines.push(
     '',
-    `**Budget used**: ${formatDuration(state.ledgerSeconds)} of ${formatDuration(state.budgetSeconds)} (cumulative, across all sessions)`,
-  )
-  if (state.budgetExhaustedNotedAt !== null) {
-    lines.push(
-      '',
-      '⛔ The agent budget for this issue is exhausted — no further sessions will start.',
-    )
-  }
-  lines.push(
-    '',
-    `_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date. The ${formatDuration(state.budgetSeconds)} budget is set in the action configuration and can be changed._`,
+    '_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date._',
   )
   return lines.join('\n')
 }

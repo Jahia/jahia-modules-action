@@ -1,5 +1,5 @@
 import { RUNNER_FLAVOURS } from '../src/runners'
-import { buildContext, parseRemainingSeconds, readEvent } from '../src/triage/context'
+import { buildContext, readEvent } from '../src/triage/context'
 
 const event = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   issue: {
@@ -67,13 +67,12 @@ describe('buildContext', () => {
   const parsed = readEvent(event(), 'issue')
 
   it('builds the context of the schema', () => {
-    expect(buildContext(parsed, 5400)).toEqual({
+    expect(buildContext(parsed)).toEqual({
       origin: parsed.origin,
       title: 'test: a throwaway thread',
       labels: ['bug', 'plain'],
       body: 'The description.',
       request: '@jahia-ai please do it',
-      remaining_budget_seconds: 5400,
       runners: [
         { name: 'default', vcpu: 8, memory_gib: 32, use: expect.any(String) as string },
         { name: 'small', vcpu: 2, memory_gib: 8, use: expect.any(String) as string },
@@ -82,7 +81,7 @@ describe('buildContext', () => {
   })
 
   it('offers the triage only the flavours it may pick', () => {
-    const names = buildContext(parsed, 0).runners.map((runner) => runner.name)
+    const names = buildContext(parsed).runners.map((runner) => runner.name)
     expect(names).toEqual(
       RUNNER_FLAVOURS.filter((flavour) => flavour.agentSelectable).map((flavour) => flavour.name),
     )
@@ -90,33 +89,9 @@ describe('buildContext', () => {
 
   it('cuts a long description and a long request to the limits of the schema', () => {
     const long = { ...parsed, body: 'b'.repeat(9000), request: 'r'.repeat(9000) }
-    const context = buildContext(long, 100)
+    const context = buildContext(long)
     expect(context.body).toHaveLength(4000)
     expect(context.request).toHaveLength(2000)
-  })
-
-  it('leaves out a remaining budget that is unknown or negative', () => {
-    expect(buildContext(parsed, Number.NaN)).not.toHaveProperty('remaining_budget_seconds')
-    expect(buildContext(parsed, -1)).not.toHaveProperty('remaining_budget_seconds')
-  })
-
-  it('rounds the remaining budget down, and accepts zero', () => {
-    expect(buildContext(parsed, 12.9).remaining_budget_seconds).toBe(12)
-    expect(buildContext(parsed, 0).remaining_budget_seconds).toBe(0)
-  })
-})
-
-describe('parseRemainingSeconds', () => {
-  it('reads a number', () => {
-    expect(parseRemainingSeconds('3587')).toBe(3587)
-  })
-
-  it('reads an empty input as no known budget, never as a zero budget', () => {
-    const parsed = readEvent(event(), 'issue')
-    expect(parseRemainingSeconds('')).toBeNaN()
-    expect(buildContext(parsed, parseRemainingSeconds(''))).not.toHaveProperty(
-      'remaining_budget_seconds',
-    )
   })
 })
 
@@ -159,10 +134,10 @@ describe('readEvent of a review request and of a label', () => {
 })
 
 describe('buildContext and the trigger', () => {
-  it('sends no trigger field for a mention, and names the two others', () => {
+  it('sends no trigger field for a mention, and names the other', () => {
     const parsed = readEvent(event(), 'issue')
-    expect('trigger' in buildContext(parsed, 600)).toBe(false)
-    expect(buildContext(readEvent(reviewEvent(), 'issue', 'review'), 600, 'review').trigger).toBe(
+    expect('trigger' in buildContext(parsed)).toBe(false)
+    expect(buildContext(readEvent(reviewEvent(), 'issue', 'review'), 'review').trigger).toBe(
       'review',
     )
   })

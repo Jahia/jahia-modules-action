@@ -36,7 +36,6 @@ describe('validatePayload, accepted payloads', () => {
       origin_number: '12',
       origin_target: 'issue',
       session_index: '1',
-      remaining_seconds: String(65 * 60),
       guard_run_id: '',
       cortex_ref: 'main',
       claude_code_version: 'stable',
@@ -69,16 +68,11 @@ describe('validatePayload, accepted payloads', () => {
     ])
   })
 
-  it('defaults the remaining seconds to the timeout', () => {
-    expect(run(valid({ timeout_minutes: 30 })).remaining_seconds).toBe(String(30 * 60))
-  })
-
   it('passes explicit fields through', () => {
     const outputs = run(
       valid({
         model: 'sonnet',
         session_index: 3,
-        remaining_seconds: 900,
         guard_run_id: 123456,
         cortex_ref: 'feat/x',
         claude_code_version: '2.1.0',
@@ -90,7 +84,6 @@ describe('validatePayload, accepted payloads', () => {
     expect(outputs).toMatchObject({
       model: 'sonnet',
       session_index: '3',
-      remaining_seconds: '900',
       guard_run_id: '123456',
       cortex_ref: 'feat/x',
       claude_code_version: '2.1.0',
@@ -108,8 +101,8 @@ describe('validatePayload, accepted payloads', () => {
     expect(run(valid({ timeout_minutes: minutes })).timeout_minutes).toBe(String(minutes))
   })
 
-  it('accepts a remaining budget of 0', () => {
-    expect(run(valid({ remaining_seconds: 0 })).remaining_seconds).toBe('0')
+  it('ignores the retired remaining_seconds field of an old payload', () => {
+    expect(run(valid({ remaining_seconds: 900 }))).not.toHaveProperty('remaining_seconds')
   })
 })
 
@@ -225,10 +218,6 @@ describe('validatePayload, refused payloads', () => {
     refuses(valid({ debug: null }), 'debug must be true or false')
     refuses(valid({ guard_run_id: null }), 'guard_run_id must be a positive integer')
     refuses({ origin: { ...ORIGIN, target: null } }, 'origin.target must be issue or pull_request')
-  })
-
-  it('refuses a negative remaining budget', () => {
-    refuses(valid({ remaining_seconds: -1 }), 'remaining_seconds must be an integer')
   })
 })
 

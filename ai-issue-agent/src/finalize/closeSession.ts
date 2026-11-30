@@ -9,9 +9,9 @@ export interface CloseSessionParams {
   nowIso: string
 }
 
-// Close this run's session entry and grow the ledger. The lock is released only when this
-// run holds it: after a stale-lock reclaim, another session's lock must survive us. A
-// session entry lost with the state (deleted comment) is reconstructed as already closed.
+// Close this run's session entry. The lock is released only when this run holds it: after
+// a stale-lock reclaim, another session's lock must survive us. A session entry lost with
+// the state (deleted comment) is reconstructed as already closed.
 export const closeSession = ({
   state,
   runId,
@@ -43,7 +43,6 @@ export const closeSession = ({
   return {
     ...state,
     sessions,
-    ledgerSeconds: state.ledgerSeconds + seconds,
     lock: ownsLock ? null : state.lock,
   }
 }

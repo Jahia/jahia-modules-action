@@ -49,7 +49,6 @@ export interface PlanInput {
   request: { author: string; body: string }
   guardRunId: number
   sessionIndex: number
-  remainingSeconds: number
   // The timeout of the guard: the stale-lock rule reclaims a lock older than it plus a margin, so a
   // dispatched session may not run longer than this.
   timeoutJobMinutes: number
@@ -118,9 +117,6 @@ const buildPayload = (
     target: input.origin.kind,
   },
   session_index: input.sessionIndex,
-  remaining_seconds: Number.isFinite(input.remainingSeconds)
-    ? Math.max(0, Math.floor(input.remainingSeconds))
-    : input.timeoutJobMinutes * 60,
   guard_run_id: input.guardRunId,
   cortex_ref: input.cortexRef,
 })

@@ -30,7 +30,6 @@ export type DispatchOutputs = Record<
   | 'origin_number'
   | 'origin_target'
   | 'session_index'
-  | 'remaining_seconds'
   | 'guard_run_id'
   | 'cortex_ref'
   | 'claude_code_version'
@@ -163,7 +162,6 @@ export const validatePayload = ({
     origin_number: String(number),
     origin_target: target,
     session_index: String(integer('session_index', 1, 10000, 1)),
-    remaining_seconds: String(integer('remaining_seconds', 0, 10 ** 7, timeout * 60)),
     guard_run_id: String(guardRunId),
     cortex_ref: text('cortex_ref', /^[A-Za-z0-9._/-]{1,100}$/, 'main'),
     claude_code_version: text('claude_code_version', /^[A-Za-z0-9._-]{1,30}$/, 'stable'),
@@ -183,7 +181,6 @@ export const renderSummary = (outputs: DispatchOutputs, promptLength: number): s
     'model',
     'issue_url',
     'session_index',
-    'remaining_seconds',
     'guard_run_id',
     'cortex_ref',
     'skip_smoke_tests',
