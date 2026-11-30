@@ -11,23 +11,61 @@ SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
                       'src', 'build-prompt.py')
 PR_URL = 'https://github.com/Jahia/example/pull/7'
 REVIEW_NAME = 'pr-Jahia-example-7.review.json'
+GIT_READS = ('diff', 'log', 'show', 'grep', 'blame')
 
 
-def run_build_prompt(log_dir, allowed_tools, disallowed_tools='', review_round='', cortex_path=None,
-                     checkout=''):
-    """Run the script as the prep step does, and return the allow list and the surface it writes."""
+def run_script(log_dir, allowed_tools, disallowed_tools='', review_round='', cortex_path=None, checkout='',
+               reviewed_sha='', bin_dir=None, path=None):
     if cortex_path is None:
         cortex_path = os.path.join(os.path.dirname(log_dir), 'cortex')
     env = dict(os.environ, PR_URL=PR_URL, MARKER='<!-- marker -->', CORTEX_PATH=cortex_path,
                ALLOWED_TOOLS=allowed_tools, DISALLOWED_TOOLS=disallowed_tools, REVIEW_ROUND=review_round,
-               CHECKOUT=checkout)
-    subprocess.run([sys.executable, SCRIPT, log_dir], env=env, check=True,
-                   capture_output=True, text=True)
+               CHECKOUT=checkout, REVIEWED_SHA=reviewed_sha)
+    if path is not None:
+        env['PATH'] = path
+    if bin_dir:
+        env['PATH'] = bin_dir + os.pathsep + env['PATH']
+    return subprocess.run([sys.executable, SCRIPT, log_dir], env=env, check=True,
+                          capture_output=True, text=True)
+
+
+def read_outputs(log_dir):
     with open(os.path.join(log_dir, 'allowed-tools.txt'), encoding='utf-8') as fh:
         allowed = fh.read().rstrip('\n')
     with open(os.path.join(log_dir, 'review.system.md'), encoding='utf-8') as fh:
         surface = fh.read()
     return allowed, surface
+
+
+def run_build_prompt(log_dir, *args, **options):
+    run_script(log_dir, *args, **options)
+    return read_outputs(log_dir)
+
+
+def make_checkout(path):
+    git = ['git', '-C', path, '-c', 'user.name=test', '-c', 'user.email=test@example.com',
+           '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null']
+    subprocess.run(['git', 'init', '-q', path], check=True)
+    subprocess.run(git + ['commit', '-q', '--allow-empty', '-m', 'head'], check=True)
+    return subprocess.run(git + ['rev-parse', 'HEAD'], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def read_action_default(name):
+    with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'action.yml'), encoding='utf-8') as fh:
+        return re.search(rf"\n  {name}:\n(?:    .*\n)*?    default: '([^']*)'", fh.read()).group(1)
+
+
+def select_bash_rules(rules):
+    return [rule for rule in rules.split(',') if rule.startswith('Bash(')]
+
+
+def matches(rule, command):
+    # A model of the matcher of Claude Code: before a trailing `:*` the rule is literal, elsewhere `*` is any text.
+    pattern = rule[len('Bash('):-len(')')].replace('\\' * 4, '\\')
+    if pattern.endswith(':*'):
+        prefix = pattern[:-len(':*')]
+        return command == prefix or command.startswith(prefix + ' ')
+    return re.fullmatch('.*'.join(map(re.escape, pattern.split('*'))), command, re.DOTALL) is not None
 
 
 class BuildPromptTest(unittest.TestCase):
@@ -79,9 +117,7 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn('inside the cortex checkout', raised.exception.stderr)
 
     def test_the_default_deny_list_of_the_action_carries_no_relative_edit_rule(self):
-        action = os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'action.yml')
-        with open(action, encoding='utf-8') as fh:
-            default = re.search(r"\n  disallowed_tools:\n(?:    .*\n)*?    default: '([^']*)'", fh.read()).group(1)
+        default = read_action_default('disallowed_tools')
         self.assertTrue(default.startswith('Edit,'))
         self.assertNotIn('Edit(./**)', default)
 
@@ -126,21 +162,59 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn('Write each\n  file with the Write tool', surface)
 
     def test_a_checkout_adds_the_git_reads_of_the_inspectors_with_its_literal_path(self):
-        """A `*` in place of the path would match `-c core.fsmonitor=<program>` before the subcommand."""
         log_dir = os.path.join(self.root, 'logs')
-        checkout = '/runner/cortex//sources/example'
-        allowed, _ = run_build_prompt(log_dir, 'Read', checkout=checkout)
-        self.assertTrue(allowed.endswith(','.join(
-            f'Bash(git -C {checkout} {verb}:*)' for verb in ('diff', 'log', 'show', 'grep', 'blame'))))
+        checkout = f'{self.root}/cortex//sources/example'
+        allowed, _ = run_build_prompt(log_dir, 'Read', checkout=checkout, reviewed_sha=make_checkout(checkout))
+        self.assertTrue(allowed.endswith(','.join(f'Bash(git -C {checkout} {verb}:*)' for verb in GIT_READS)))
+
+    def test_a_checkout_path_with_each_typable_sign_keeps_the_git_reads(self):
+        log_dir = os.path.join(self.root, 'logs')
+        checkout = os.path.join(self.root, 'Ex_9@a+b-c.d', 'example')
+        result = run_script(log_dir, 'Read', checkout=checkout, reviewed_sha=make_checkout(checkout))
+        allowed, _ = read_outputs(log_dir)
+        self.assertTrue(allowed.endswith(','.join(f'Bash(git -C {checkout} {verb}:*)' for verb in GIT_READS)))
+        self.assertNotIn('No git reads', result.stderr)
+
+    def run_at_checkout(self, allowed_tools='Read', disallowed_tools=''):
+        log_dir = os.path.join(self.root, 'logs')
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        allowed, surface = run_build_prompt(log_dir, allowed_tools, disallowed_tools, checkout=checkout,
+                                            reviewed_sha=make_checkout(checkout))
+        return checkout, allowed, self.read_denied(log_dir), surface
 
     def test_a_checkout_adds_the_fences_of_the_git_reads_to_any_deny_list(self):
-        log_dir = os.path.join(self.root, 'logs')
-        cortex = os.path.join(self.root, 'cortex')
-        checkout = f'{cortex}/sources/example'
-        run_build_prompt(log_dir, 'Read', 'Edit', cortex_path=cortex, checkout=checkout)
+        checkout, _, denied, _ = self.run_at_checkout('Read', 'Edit')
         fences = ['*--output*', 'grep *O*', 'grep *--op*', "*'*", '*"*', '*' + '\\' * 4 + '*', '*$*', '*`*', '*{*']
-        self.assertEqual(self.read_denied(log_dir), ','.join(
-            ['Edit', f'Edit(/{cortex}/**)'] + [f'Bash(git -C {checkout} {fence})' for fence in fences]))
+        cortex_rule = f"Edit(/{os.path.join(self.root, 'cortex')}/**)"
+        self.assertEqual(denied, ','.join(['Edit', cortex_rule] + [f'Bash(git -C {checkout} {fence})' for fence in fences]))
+
+    def test_the_fences_deny_each_escape_of_a_git_read(self):
+        checkout, _, denied, _ = self.run_at_checkout()
+        denied = select_bash_rules(denied)
+        escapes = ['diff --output=/tmp/x', 'grep -lOsh x', 'grep --open-files-in-pager=sh x', 'log --out"put"=x',
+                   "log --out'put'=x", 'log --out\\put=x', 'log $OPTION', 'log `echo x`', 'log --out{put,}=x']
+        for escape in escapes:
+            with self.subTest(escape=escape):
+                self.assertTrue(any(matches(rule, f'git -C {checkout} {escape}') for rule in denied))
+
+    def test_the_default_lists_of_the_action_allow_each_plain_read(self):
+        checkout, allowed, denied, _ = self.run_at_checkout(read_action_default('allowed_tools'),
+                                                            read_action_default('disallowed_tools'))
+        allowed, denied = select_bash_rules(allowed), select_bash_rules(denied)
+        for read in ('log --oneline -5', 'grep -n foo', 'diff origin/main...HEAD', 'blame README.md', 'show HEAD:a.md'):
+            with self.subTest(read=read):
+                command = f'git -C {checkout} {read}'
+                self.assertTrue(any(matches(rule, command) for rule in allowed))
+                self.assertFalse(any(matches(rule, command) for rule in denied))
+
+    def test_the_default_allow_list_of_the_action_admits_no_global_option(self):
+        checkout, allowed, _, _ = self.run_at_checkout(read_action_default('allowed_tools'),
+                                                       read_action_default('disallowed_tools'))
+        allowed = select_bash_rules(allowed)
+        options = ('-c core.fsmonitor=sh diff HEAD', '--config-env=core.pager=X log -1', '--exec-path=/tmp show HEAD')
+        for option in options:
+            with self.subTest(option=option):
+                self.assertFalse(any(matches(rule, f'git -C {checkout} {option}') for rule in allowed))
 
     def test_no_checkout_adds_no_git_rule(self):
         log_dir = os.path.join(self.root, 'logs')
@@ -149,20 +223,214 @@ class BuildPromptTest(unittest.TestCase):
         self.assertNotIn('git -C', self.read_denied(log_dir))
         self.assertIn('this run has no checkout of it', surface)
 
+    def test_a_checkout_off_the_reviewed_head_adds_no_git_rule(self):
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        checkout_head = make_checkout(checkout)
+        not_a_checkout = os.path.join(self.root, 'cortex', 'sources', 'plain')
+        os.makedirs(not_a_checkout)
+        missing = os.path.join(self.root, 'cortex', 'sources', 'missing')
+        outer = os.path.join(self.root, 'outer')
+        outer_head = make_checkout(outer)
+        nested = os.path.join(outer, 'sources', 'plain')
+        os.makedirs(nested)
+        untypable = os.path.join(self.root, 'my work', 'example')
+        untypable_head = make_checkout(untypable)
+        head = 'f' * 40
+        cases = (
+            (checkout, head, f'the checkout {checkout} is at {checkout_head}, not at the reviewed head {head}'),
+            (untypable, head, f'the checkout {untypable} is at {untypable_head}, not at the reviewed head {head}'),
+            (checkout, '', 'the pre-fetch step read no reviewed head'),
+            (not_a_checkout, head, f'git cannot read the head of the checkout {not_a_checkout}: fatal:'),
+            (missing, head, f'git cannot read the head of the checkout {missing}: fatal:'),
+            (nested, outer_head, f'the checkout {nested} is no repository of its own: git reads the one at {outer}'),
+        )
+        for path, reviewed_sha, warning in cases:
+            with self.subTest(path=path, reviewed_sha=reviewed_sha):
+                log_dir = os.path.join(self.root, 'logs')
+                result = run_script(log_dir, 'Read', checkout=path, reviewed_sha=reviewed_sha)
+                allowed, surface = read_outputs(log_dir)
+                self.assertNotIn('git -C', allowed)
+                self.assertNotIn('git -C', self.read_denied(log_dir))
+                self.assertNotIn('git -C', surface)
+                self.assertIn('so review none of its files', surface)
+                self.assertIn(f'::warning title=No git reads::{warning}', result.stderr)
+
+    def write_fake_git(self, checkout, body):
+        bin_dir = os.path.join(self.root, 'bin')
+        os.makedirs(bin_dir, exist_ok=True)
+        call = f'-C {checkout} rev-parse --show-toplevel --verify HEAD'
+        with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
+            fh.write(f'#!/bin/sh\n[ "$*" = "{call}" ] || {{ echo "fatal: unexpected call $*" >&2; exit 9; }}\n{body}\n')
+        os.chmod(os.path.join(bin_dir, 'git'), 0o755)
+        return bin_dir
+
+    def test_a_head_that_git_cannot_read_names_the_error_of_git(self):
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        os.makedirs(checkout)
+        for stderr, error in (('warning: x\\nfatal: dubious ownership\\nhint: y\\n', 'fatal: dubious ownership'),
+                              ('error: b\\nhint: c\\n', 'error: b'),
+                              ('note: a\\nlast line\\n', 'last line'),
+                              ('', 'exit code 3')):
+            with self.subTest(error=error):
+                bin_dir = self.write_fake_git(checkout, f"printf '{stderr}' >&2\nexit 3")
+                result = run_script(os.path.join(self.root, 'logs'), 'Read', checkout=checkout, reviewed_sha='f' * 40,
+                                    bin_dir=bin_dir)
+                self.assertIn(f'git cannot read the head of the checkout {checkout}: {error}\n', result.stderr)
+
+    def test_a_run_with_no_git_names_the_error_of_the_call(self):
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        os.makedirs(checkout)
+        empty = os.path.join(self.root, 'empty')
+        os.makedirs(empty)
+        log_dir = os.path.join(self.root, 'logs')
+        result = run_script(log_dir, 'Read', checkout=checkout, reviewed_sha='f' * 40, path=empty)
+        self.assertIn(f'::warning title=No git reads::git cannot read the head of the checkout {checkout}: ',
+                      result.stderr)
+        self.assertIn("No such file or directory: 'git'\n", result.stderr)
+        self.assertIn('so review none of its files', read_outputs(log_dir)[1])
+
+    def test_a_toplevel_that_the_script_cannot_compare_names_the_error(self):
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        os.makedirs(checkout)
+        for case, stdout in (('no toplevel', f'{"f" * 40}\\n'), ('no UTF-8', f'\\377\\n{"f" * 40}\\n')):
+            with self.subTest(case=case):
+                bin_dir = self.write_fake_git(checkout, f"printf '{stdout}'")
+                log_dir = os.path.join(self.root, 'logs')
+                result = run_script(log_dir, 'Read', checkout=checkout, reviewed_sha='f' * 40, bin_dir=bin_dir)
+                self.assertIn(f'::warning title=No git reads::the script cannot compare the checkout {checkout} '
+                              'with the toplevel that git printed: [Errno 2] No such file or directory: ',
+                              result.stderr)
+                self.assertIn('so review none of its files', read_outputs(log_dir)[1])
+
+    def test_a_checkout_path_in_another_case_keeps_the_git_reads(self):
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'Example')
+        reviewed_sha = make_checkout(checkout)
+        typed = os.path.join(self.root, 'cortex', 'sources', 'example')
+        if not os.path.isdir(typed):
+            self.skipTest('the file system of the temporary directory is case-sensitive')
+        log_dir = os.path.join(self.root, 'logs')
+        result = run_script(log_dir, 'Read', checkout=typed, reviewed_sha=reviewed_sha)
+        allowed, _ = read_outputs(log_dir)
+        self.assertTrue(allowed.endswith(','.join(f'Bash(git -C {typed} {verb}:*)' for verb in GIT_READS)))
+        self.assertNotIn('No git reads', result.stderr)
+
+    def test_a_checkout_path_that_the_agent_cannot_type_adds_no_git_rule(self):
+        for name in ('my work', 'star*', 'café', 'dollar$sign', "quote'mark", 'comma,list'):
+            with self.subTest(name=name):
+                checkout = os.path.join(self.root, name, 'example')
+                log_dir = os.path.join(self.root, 'logs')
+                result = run_script(log_dir, 'Read', checkout=checkout, reviewed_sha=make_checkout(checkout))
+                allowed, surface = read_outputs(log_dir)
+                self.assertNotIn('git -C', allowed)
+                self.assertNotIn('git -C', self.read_denied(log_dir))
+                self.assertNotIn('git -C', surface)
+                self.assertIn(f'`git` cannot run in the checkout at `{checkout}`', surface)
+                self.assertIn('Read, Grep and Glob open its files, at the reviewed head', surface)
+                self.assertIn(f'::warning title=No git reads::the agent cannot type the checkout path {checkout}',
+                              result.stderr)
+
     def test_the_surface_states_the_git_reads_of_the_checkout(self):
-        checkout = '/runner/cortex/sources/example'
-        _, surface = run_build_prompt(os.path.join(self.root, 'logs'), 'Read', checkout=checkout)
+        checkout, _, _, surface = self.run_at_checkout()
         self.assertIn(f'  - `git -C {checkout} grep …`\n', surface)
         self.assertIn(f'only as `git -C {checkout}`', surface)
+        self.assertIn('The clone is blobless', surface)
 
-    def test_the_default_deny_list_of_the_action_mixes_no_wildcard_with_the_trailing_prefix(self):
-        """Claude Code reads such a rule as a literal prefix, which matches no command."""
-        action = os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'action.yml')
-        with open(action, encoding='utf-8') as fh:
-            text = fh.read()
+    def test_the_surface_names_the_words_that_the_deny_list_refuses_in_a_git_read(self):
+        _, _, _, surface = self.run_at_checkout('Read', read_action_default('disallowed_tools'))
+        self.assertIn('so search such a word with Grep: `push`, `commit`, `switch`, `checkout`, `reset`, `remote`.',
+                      surface)
+        _, _, _, surface = self.run_at_checkout('Read', 'Edit')
+        self.assertNotIn('such a word', surface)
+
+    def test_the_surface_shows_the_backslash_that_a_fence_denies(self):
+        checkout, _, _, surface = self.run_at_checkout()
+        self.assertIn(f'  - `git -C {checkout} *\\*`\n', surface)
+
+    def test_a_rule_that_mixes_a_wildcard_with_the_trailing_prefix_prints_a_warning(self):
+        for allowed_tools, disallowed_tools, prefix, advice in (
+                ('Read', 'Bash(git -C * push:*)', 'git -C * push',
+                 'Write Bash(git -C * push *) and Bash(git -C * push) instead.'),
+                ('Bash(git -C * log:*)', 'Edit', 'git -C * log',
+                 'Write its prefix with no *, because a * in an allow rule admits any word in its place.')):
+            with self.subTest(prefix=prefix):
+                result = run_script(os.path.join(self.root, 'logs'), allowed_tools, disallowed_tools)
+                self.assertIn(f'::warning title=Dead permission rule::Bash({prefix}:*) matches no command. '
+                              f'{advice}\n', result.stderr)
+                self.assertEqual(result.stderr.count('Dead permission rule'), 1)
+        result = run_script(os.path.join(self.root, 'logs'), 'Bash(git log:*)', 'Bash(git -C * push *)')
+        self.assertNotIn('Dead permission rule', result.stderr)
+
+    def test_the_surface_leaves_out_a_rule_that_matches_no_command(self):
+        for allowed_tools, disallowed_tools in (('Read', 'Bash(git -C * push:*)'), ('Bash(git -C * log:*)', 'Edit')):
+            with self.subTest(allowed_tools=allowed_tools, disallowed_tools=disallowed_tools):
+                _, surface = run_build_prompt(os.path.join(self.root, 'logs'), allowed_tools, disallowed_tools)
+                self.assertNotIn('git -C *', surface)
+
+    def test_the_model_of_the_matcher_reads_a_mixed_rule_as_a_literal_prefix(self):
+        self.assertFalse(matches('Bash(git -C * log:*)', 'git -C /work/example log -1'))
+        self.assertTrue(matches('Bash(git -C * log:*)', 'git -C * log -1'))
+        self.assertTrue(matches('Bash(git -C * log *)', 'git -C /work/example log -1'))
+
+    def test_the_default_lists_of_the_action_mix_no_wildcard_with_the_trailing_prefix(self):
         for name in ('allowed_tools', 'disallowed_tools'):
-            default = re.search(rf"\n  {name}:\n(?:    .*\n)*?    default: '([^']*)'", text).group(1)
-            self.assertEqual(re.findall(r'Bash\([^)]*\*[^)]*:\*\)', default), [], name)
+            self.assertEqual(re.findall(r'Bash\([^)]*\*[^)]*:\*\)', read_action_default(name)), [], name)
+
+    def test_the_default_deny_list_of_the_action_denies_each_git_write_in_a_directory(self):
+        denied = read_action_default('disallowed_tools').split(',')
+        for write in ('push', 'commit', 'switch', 'checkout', 'reset', 'remote'):
+            with self.subTest(write=write):
+                self.assertIn(f'Bash(git -C * {write} *)', denied)
+                self.assertIn(f'Bash(git -C * {write})', denied)
+
+    def test_the_default_allow_list_of_the_action_grants_each_verb_of_pr_review(self):
+        allowed = read_action_default('allowed_tools').split(',')
+        for verb in ('lenses', 'number-lines', 'render', 'record'):
+            self.assertIn(f'Bash(tools/pr-review/bin/pr-review {verb}:*)', allowed)
+
+
+def run_prep_lines(checkout_root, cortex_path, reviewed_sha):
+    # The prep step of action.yml, from the slug of the pull request to the export of the checkout.
+    with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'action.yml'), encoding='utf-8') as fh:
+        lines = [line.strip() for line in fh]
+    start = lines.index('SLUG=${PR_URL#https://github.com/}; SLUG=${SLUG%/pull/*}')
+    end = lines.index('export CHECKOUT REVIEWED_SHA')
+    shell = '\n'.join([f'REVIEWED_SHA={reviewed_sha}', *lines[start:end + 1],
+                       '''sh -c 'echo "checkout=$CHECKOUT reviewed_sha=$REVIEWED_SHA round=$REVIEW_ROUND"' '''])
+    env = {name: value for name, value in os.environ.items()
+           if name not in ('CHECKOUT', 'REVIEWED_SHA', 'REVIEW_ROUND')}
+    env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=cortex_path)
+    return subprocess.run(['bash', '-c', shell], env=env, check=True, capture_output=True, text=True).stdout
+
+
+class PrepStepTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.cortex = os.path.join(self.root, 'cortex')
+        self.checkout_root = os.path.join(self.cortex, 'sources')
+        self.checkout = os.path.join(self.checkout_root, 'example')
+        tool = os.path.join(self.cortex, 'tools', 'pr-review', 'bin', 'pr-review')
+        os.makedirs(os.path.dirname(tool))
+        with open(tool, 'w', encoding='utf-8') as fh:
+            fh.write(f'#!/bin/sh\n[ "$*" = "trail -C {self.checkout} --pr 7 --next-round" ] || exit 9\necho round=4\n')
+        os.chmod(tool, 0o755)
+
+    def test_the_prep_step_passes_the_checkout_and_its_reviewed_head_to_the_script(self):
+        os.makedirs(self.checkout)
+        output = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=4\n", output)
+        self.assertNotIn('No git reads', output)
+
+    def test_the_prep_step_warns_when_the_pre_fetch_step_made_no_checkout(self):
+        output = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        self.assertIn(f'::warning title=No git reads::the pre-fetch step made no checkout at {self.checkout}\n', output)
+        self.assertIn('checkout= ', output)
+
+    def test_the_prep_step_with_the_pre_fetch_of_the_checkout_turned_off_prints_no_warning(self):
+        output = run_prep_lines('', self.cortex, 'f' * 40)
+        self.assertNotIn('No git reads', output)
+        self.assertIn('checkout= ', output)
 
 
 if __name__ == '__main__':
