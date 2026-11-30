@@ -13,7 +13,7 @@ inputs:
     required: false
     default: 'issue'
   trigger:
-    description: 'The path that raised the request: mention (an @jahia-ai comment), review (an AI review request) or summary (a TL;DR label).'
+    description: 'The path that raised the request: mention (an @jahia-ai comment) or review (an AI review request).'
     required: false
     default: 'mention'
   remaining_seconds:

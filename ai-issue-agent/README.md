@@ -133,7 +133,7 @@ has two jobs. The `plan` job validates the payload on `ubuntu-slim`, with the
 The job of the payload's `trigger` then runs on the labels of the runner flavour and with the
 timeout that the payload names, because `runs-on` and `timeout-minutes` cannot be computed from a
 JSON string inside the job that uses them. A `mention` runs the `agent` job, a `review` runs the
-`ai-pr-review` action and a `summary` runs the `ai-tldr` action, each with the steps of its former
+`ai-pr-review` action, each with the steps of its former
 inline job; only the `agent` job finalizes a lock and a ledger.
 
 ### Runner flavours
@@ -156,7 +156,7 @@ The payload, version 1. Only `origin` is required.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `version` | integer | `1` | Contract version. Another value fails the `plan` job. |
-| `trigger` | `mention`, `review` or `summary` | `mention` | The path that raised the request, which picks the job that runs: the agent session, the AI review or the TL;DR. |
+| `trigger` | `mention` or `review` | `mention` | The path that raised the request, which picks the job that runs: the agent session or the AI review. The validator still accepts `summary`, the retired TL;DR value, and such a payload runs nothing past `plan`. |
 | `runner` | string | `default` | A flavour of [the runner list](#runner-flavours), whose labels become `runs-on` of the `agent` job. Any other value fails the `plan` job. `self-hosted` and the exact labels of a flavour, the older spellings, still resolve. |
 | `timeout_minutes` | integer, 6 to 360 | `65` | `timeout-minutes` of the `agent` job. The agent stops 5 minutes before it, so the artifacts upload. |
 | `model` | string | `opus` | An alias the gateway maps, or a model name it serves verbatim. Empty keeps the CLI default. |
@@ -241,7 +241,7 @@ dispatch; only a failure of the dispatch mechanism itself fails the request:
 |---|---|
 | The triage declines, passes its budget, fails or answers an invalid decision | The dispatch, on the default parameters (`self-hosted`, `timeout_job`, the `model` input) and the request verbatim |
 | The decision fails the validation of the execution workflow | The same default dispatch |
-| The dispatch itself fails, or the execution workflow is absent from the repository | Nothing: the run fails, the failure aftermath posts on the thread, and the retry handle stays — a fresh mention, the pending review request, the TL;DR label |
+| The dispatch itself fails, or the execution workflow is absent from the repository | Nothing: the run fails, the failure aftermath posts on the thread, and the retry handle stays — a fresh mention, the pending review request |
 | The `triage` job fails or never starts | The same: no session, a loud failure, a manual retry |
 
 The output `dispatched` of the action says which case happened, and the job summary logs the

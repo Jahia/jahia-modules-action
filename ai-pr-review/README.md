@@ -251,7 +251,6 @@ model under you on a CLI upgrade. Each duty therefore pins one:
 | Duty | Default | Why |
 |---|---|---|
 | [`ai-pr-review`](../ai-pr-review) | `opus` | Reading a diff for real defects is the reasoning-heaviest of the three |
-| [`ai-tldr`](../ai-tldr) | `sonnet` | Summarizing a thread that has already been read |
 | [`ai-incident-triage`](../ai-incident-triage) | `sonnet` | Reading logs and matching known failure signatures |
 
 The `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` variables that

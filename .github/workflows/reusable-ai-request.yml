@@ -10,14 +10,11 @@
 #   - review: the AI reviewer account (or team) was requested on a pull request. The agent
 #     submits one review: an approval of a clean PR, or a COMMENT with its findings as
 #     inline comments. It never requests changes and never touches code.
-#   - summary: a human labelled the thread asking for a TL;DR. The agent reads the whole
-#     thread plus every pull request it links, posts ONE short comment saying where the
-#     thread stands and what happens next, then removes the label.
 #
 # The caller is the synced delivery-ai-request.yml of Jahia/.github: a thin workflow with no
 # logic, like delivery-ai-agent.yml on the execution side. Trigger filtering (which event,
-# which account, which label) and every admission rule live HERE, so a change to them never
-# has to re-sync ~179 repositories.
+# which account) and every admission rule live HERE, so a change to them never has to
+# re-sync ~179 repositories.
 #
 # Every admitted request is dispatched. The `triage` job, on the warm ai-triage runner,
 # decides HOW the session runs (persona, runner, timeout, model) and starts the execution
@@ -26,17 +23,16 @@
 # in ONE place, the execution workflow: this workflow runs no agent session itself. A
 # `refused` triage runs nothing at all — the request was screened as harmful — and a triage
 # that fails, or cannot dispatch, fails the run, tells the thread, and leaves the retry
-# handle in place: the pending review request, the TL;DR label, a fresh mention.
+# handle in place: the pending review request, a fresh mention.
 #
-# Requirements of the dispatched session: ai-issue-agent/README.md, ai-pr-review/README.md,
-# ai-tldr/README.md.
+# Requirements of the dispatched session: ai-issue-agent/README.md, ai-pr-review/README.md.
 name: AI Request
 
 on:
   workflow_call:
     inputs:
       trigger:
-        description: "Override of the path that raised the request: mention (an @jahia-ai comment), review (an AI review request) or summary (a TL;DR label) — the values of the dispatch contract. Empty, the gate job reads it from the event."
+        description: "Override of the path that raised the request: mention (an @jahia-ai comment) or review (an AI review request) — the values of the dispatch contract. Empty, the gate job reads it from the event."
         type: string
         required: false
         default: ""
@@ -102,17 +98,6 @@ on:
         type: number
         required: false
         default: 60
-      # summary only
-      label:
-        description: "summary: label that requests a TL;DR, and that the dispatched session removes once one is posted."
-        type: string
-        required: false
-        default: "🤖 TL;DR"
-      lookback:
-        description: "summary: how many of the most recent comments are scanned for a previous TL;DR. One among them refuses the request."
-        type: number
-        required: false
-        default: 3
 
 jobs:
   # One cheap LLM-free job owns the whole admission: which event is an AI request at all,
@@ -127,7 +112,6 @@ jobs:
     if: >-
       ${{ inputs.trigger != '' ||
       (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, format('@{0}', inputs.agent_login)) && github.event.sender.login != inputs.agent_login && github.event.sender.login != 'jahia-ci') ||
-      (github.event.action == 'labeled' && github.event.label.name == inputs.label) ||
       (github.event.action == 'review_requested' && (github.event.requested_reviewer.login == inputs.reviewer || github.event.requested_team.slug == inputs.reviewer_team)) }}
     runs-on: ubuntu-slim
     # One gate at a time per issue thread for a mention — the single-agent lock the mention
@@ -145,7 +129,7 @@ jobs:
       trigger: ${{ steps.map.outputs.trigger }}
       # Exactly one check step runs; a skipped step's outputs are empty strings, so the
       # first non-empty value is the one check that ran.
-      eligible: ${{ steps.mention.outputs.eligible || steps.review.outputs.eligible || steps.summary.outputs.eligible }}
+      eligible: ${{ steps.mention.outputs.eligible || steps.review.outputs.eligible }}
       # mention only — empty for the other triggers, which the triage reads as its defaults.
       remaining_seconds: ${{ steps.mention.outputs.remaining_seconds }}
       session_index: ${{ steps.mention.outputs.session_index }}
@@ -158,11 +142,9 @@ jobs:
         env:
           FORCED: ${{ inputs.trigger }}
           IS_MENTION: ${{ github.event_name == 'issue_comment' }}
-          IS_SUMMARY: ${{ github.event.action == 'labeled' }}
         run: |
           if [ -n "$FORCED" ]; then TRIGGER="$FORCED"
           elif [ "$IS_MENTION" = "true" ]; then TRIGGER="mention"
-          elif [ "$IS_SUMMARY" = "true" ]; then TRIGGER="summary"
           else TRIGGER="review"; fi
           echo "trigger=$TRIGGER" >> "$GITHUB_OUTPUT"
 
@@ -207,18 +189,6 @@ jobs:
           message: |
             🤖 Review request received — triaging. Follow the [request run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}); this comment will be replaced by the review.
 
-      # summary: the "posted too recently" refusal lives in the action: it removes the label
-      # and says why, right here, with no agent instance started.
-      - name: Check a TL;DR is owed
-        id: summary
-        if: steps.check.outputs.allowed == 'true' && steps.map.outputs.trigger == 'summary'
-        uses: jahia/jahia-modules-action/ai-tldr/check-request@v2
-        with:
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          number: ${{ github.event.issue.number || github.event.pull_request.number }}
-          label: ${{ inputs.label }}
-          lookback: ${{ inputs.lookback }}
-
   # ONE job whatever the trigger, and the only job that runs Claude here. A short triage on
   # the warm ai-triage runner decides the runner, the timeout and the model of the session,
   # and dispatches the execution workflow of the repository with them. The job never decides
@@ -228,7 +198,7 @@ jobs:
   # the request was screened as harmful, nothing runs, and the aftermath below tells the
   # requester, per trigger. Failed (a step failed, or nothing was dispatched): the run fails
   # loudly, the failure aftermath tells the thread, and the retry handle stays in place —
-  # the pending review request, the TL;DR label, a fresh mention.
+  # the pending review request, a fresh mention.
   triage:
     name: Triage and dispatch the session
     needs: gate
@@ -362,36 +332,6 @@ jobs:
           message: |
             🛑 The review request was declined, and no review runs: ${{ steps.dispatch.outputs.refusal_reason }} The [triage run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) has the detail.
 
-      # summary: say why, and remove the label so the thread does not retry itself.
-      - name: Report the refusal and remove the label
-        if: steps.dispatch.outputs.refused == 'true' && needs.gate.outputs.trigger == 'summary'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
-        env:
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
-          LABEL: ${{ inputs.label }}
-          REASON: ${{ steps.dispatch.outputs.refusal_reason }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          github-token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          script: |
-            const number = Number(process.env.NUMBER)
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: number,
-              body: `🛑 The TL;DR request was declined, and no summary runs: ${process.env.REASON} The [triage run](${process.env.RUN_URL}) has the detail.`,
-            })
-            try {
-              await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: number,
-                name: process.env.LABEL,
-              })
-            } catch (error) {
-              if (error.status !== 404) throw error
-            }
-
       # A failure runs nothing either — the tunnel, the setup, the dispatch or the check
       # above failed — so this job owns that aftermath too, per trigger. The fallback that
       # used to absorb a failed triage is gone on purpose: the thread hears about the
@@ -449,26 +389,3 @@ jobs:
           number: ${{ github.event.pull_request.number }}
           message: |
             ⚠️ The [triage run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could start — the request stays pending. Re-request a review from this account to retry.
-
-      # summary: the label is the retry handle — a failed run leaves it on, and a human sees
-      # why here.
-      - name: Report the failed TL;DR on the thread
-        if: >-
-          ${{ (failure() || cancelled())
-          && needs.gate.outputs.trigger == 'summary'
-          && steps.dispatch.outputs.refused != 'true'
-          && steps.dispatch.outputs.dispatched != 'true' }}
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
-        env:
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
-          LABEL: ${{ inputs.label }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          github-token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          script: |
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: Number(process.env.NUMBER),
-              body: `⚠️ The [triage run](${process.env.RUN_URL}) failed before a summary could start. I left the \`${process.env.LABEL}\` label on — remove and re-apply it to retry.`,
-            })

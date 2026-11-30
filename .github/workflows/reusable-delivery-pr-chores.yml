@@ -136,7 +136,7 @@ jobs:
     steps:
       - uses: jahia/jahia-modules-action/secret-scan@v2
 
-  # The AI requests (an AI review request, the 🤖 TL;DR label) are handled by the synced
+  # The AI requests (an AI review request, an @jahia-ai mention) are handled by the synced
   # delivery-ai-request.yml, which calls reusable-ai-request.yml: event filtering, the
   # requester check and the sessions all live there. Only ai-review-clear stays here: it is
   # LLM-free label-driven cleanup, a chore like the others.
