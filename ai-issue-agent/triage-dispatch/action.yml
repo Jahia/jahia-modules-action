@@ -16,8 +16,6 @@ inputs:
     description: 'The path that raised the request: mention (an @jahia-ai comment) or review (an AI review request).'
     required: false
     default: 'mention'
-    required: false
-    default: ''
   session_index:
     description: '1-based index of the session, from the guard.'
     required: false
