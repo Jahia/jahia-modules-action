@@ -125,7 +125,10 @@ thread. The screen lives in the `jahia-ai-triage` skill of cortex.
 `.github/workflows/reusable-ai-agent-execution.yml` runs one session detached from the guard.
 A caller started by `workflow_dispatch`, such as the synced `delivery-ai-agent.yml` of
 `Jahia/.github`, passes two inputs: `payload`, a JSON object, and `prompt`, a text. The workflow
-has two jobs. The `plan` job validates the payload on `ubuntu-slim`, with the
+has two jobs. The `plan` job first refuses a run whose actor is not the agent account: the
+triage dispatches with the agent account's token, so that actor proves the request went through
+`reusable-ai-request.yml`, and no payload built by another account runs, whatever it contains. A
+test dispatches with the same token. The job then validates the payload with the
 `parse-dispatch` action of this directory, whose tests are in `__tests__/validatePayload.test.ts`.
 The job of the payload's `trigger` then runs on the labels of the runner flavour and with the
 timeout that the payload names, because `runs-on` and `timeout-minutes` cannot be computed from a

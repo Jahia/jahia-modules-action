@@ -1,7 +1,9 @@
 # Detached, parameterized agent session. A caller that was started by `workflow_dispatch`
 # (typically the synced delivery-ai-agent.yml of Jahia/.github) passes two inputs: a JSON
 # `payload` that holds every value the workflow machinery reads before the agent exists, and
-# a `prompt` that holds the request. Both are produced upstream, by a triage or by hand.
+# a `prompt` that holds the request. Both are produced by the triage of
+# reusable-ai-request.yml, the only admitted dispatcher: the `plan` job refuses a run whose
+# actor is not the agent account.
 #
 # Two jobs, deliberately. A cheap `plan` job on ubuntu-slim parses and validates the payload,
 # because `runs-on` and `timeout-minutes` of the `agent` job cannot be computed from a JSON
@@ -61,6 +63,23 @@ jobs:
       skip_smoke_tests: ${{ steps.parse.outputs.skip_smoke_tests }}
       reuse_claude_code: ${{ steps.parse.outputs.reuse_claude_code }}
     steps:
+      # Provenance, deterministic: the triage of reusable-ai-request.yml dispatches this
+      # workflow with the agent account's token, so a legitimate run always carries that
+      # account as its actor, and no other account can produce it without the token. Any other
+      # dispatch bypassed the gate (requester check, single-agent lock) and the triage (runner,
+      # model and timeout decision), so it is refused before the payload is read. A re-run of a
+      # legitimate run keeps the original actor and still passes; a test dispatches with the
+      # agent account's token, exactly as the triage does.
+      - name: Refuse a dispatch that bypassed the triage
+        if: github.actor != inputs.agent_login
+        shell: bash
+        env:
+          ACTOR: ${{ github.actor }}
+          AGENT_LOGIN: ${{ inputs.agent_login }}
+        run: |
+          echo "::error title=Dispatch outside the triage::this workflow only runs sessions that the AI triage dispatched through the $AGENT_LOGIN account, and this run was dispatched by $ACTOR. Mention @$AGENT_LOGIN on the issue or pull request instead."
+          exit 1
+
       # The payload and the prompt reach the action as inputs, which the runner passes through
       # the environment and never through a script text: they are strings a dispatcher typed.
       # Every field is checked against a strict pattern before it becomes an output, because an
