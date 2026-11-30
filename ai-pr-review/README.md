@@ -487,8 +487,8 @@ plus the mTLS bastion surface
 (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`, `INFRAJAHIA_MTLS_STEP_ROOT`,
 `INFRAJAHIA_MTLS_SERVER_CA`).
 
-Tuning inputs on `reusable-ai-request.yml` (all optional — `delivery-ai-request.yml`
-calls it with the defaults): `reviewer` (default `jahia-ai`), `reviewer_team` (default
-`engineering-ai`), `model` (default `opus`), `timeout_job`, `timeout_job_long`,
-`cortex_ref`, `claude_code_version`, `tunnel_hosts`. Review mode (`post_review: false`)
-is an input of this action, not of that workflow.
+`reusable-ai-request.yml` takes no inputs: its one caller, the synced
+`delivery-ai-request.yml`, passes none, so every tunable (the reviewer account and team,
+the model, the timeouts, the harness ref) is a literal in that workflow, next to the step
+that uses it. Review mode (`post_review: false`) is an input of this action, not of that
+workflow.

@@ -12,9 +12,10 @@
 #     inline comments. It never requests changes and never touches code.
 #
 # The caller is the synced delivery-ai-request.yml of Jahia/.github: a thin workflow with no
-# logic, like delivery-ai-agent.yml on the execution side. Trigger filtering (which event,
-# which account) and every admission rule live HERE, so a change to them never has to
-# re-sync ~179 repositories.
+# logic and no inputs, like delivery-ai-agent.yml on the execution side. Trigger filtering
+# (which event, which account), every admission rule and every tunable (accounts, timeouts,
+# model) live HERE, as literals where they are used, so a change to them never has to re-sync
+# ~179 repositories.
 #
 # Every admitted request is dispatched. The `triage` job, on the warm ai-triage runner,
 # decides HOW the session runs (persona, runner, timeout, model) and starts the execution
@@ -30,74 +31,6 @@ name: AI Request
 
 on:
   workflow_call:
-    inputs:
-      trigger:
-        description: "Override of the path that raised the request: mention (an @jahia-ai comment) or review (an AI review request) — the values of the dispatch contract. Empty, the gate job reads it from the event."
-        type: string
-        required: false
-        default: ""
-      timeout_job:
-        description: "Timeout (in minutes) the triage gives the dispatched session. For a mention it also feeds the gate's stale-lock rule; for a review it is the knob to raise when a review keeps getting cut short."
-        type: number
-        required: false
-        default: 65
-      model:
-        description: "Model the session runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim). The triage may pick a lighter one per trigger."
-        type: string
-        required: false
-        default: "opus"
-      cortex_ref:
-        description: "Git ref of the cortex harness to use."
-        type: string
-        required: false
-        default: "main"
-      claude_code_version:
-        description: "Claude Code CLI version to install."
-        type: string
-        required: false
-        default: "stable"
-      tunnel_hosts:
-        description: "Internal hosts to reach through the mTLS tunnel (space-separated); must be allowlisted on IT's side."
-        type: string
-        required: false
-        default: "litellm-prod.int.jahia.com"
-      triage_runner:
-        description: "Runner label of the triage job."
-        type: string
-        required: false
-        default: "ai-triage"
-      dispatch_workflow:
-        description: "File name of the execution workflow that the triage dispatches, in the repository of the thread."
-        type: string
-        required: false
-        default: "delivery-ai-agent.yml"
-      # mention only
-      agent_login:
-        description: "mention: GitHub username of the AI agent account (only fresh issue comments mentioning this login qualify)."
-        type: string
-        required: false
-        default: "jahia-ai"
-      budget_seconds:
-        description: "mention: cumulative agent-runtime budget for one issue, across all sessions (fixed on the issue's first session)."
-        type: number
-        required: false
-        default: 7200
-      # review only
-      reviewer:
-        description: "review: GitHub username of the AI reviewer account (the review only runs while this user's review request is pending)."
-        type: string
-        required: false
-        default: "jahia-ai"
-      reviewer_team:
-        description: "review: slug of a team whose pending review request also makes the review due (empty: only the reviewer account counts)."
-        type: string
-        required: false
-        default: "engineering-ai"
-      timeout_job_long:
-        description: "review: timeout (in minutes) the triage gives the review session when the pull request carries a label whose name contains `Long AI review` (any casing, such as `⏱️ Long AI review`). The label is how one pull request gets a longer review without a change to any workflow: add it, then request the review again."
-        type: number
-        required: false
-        default: 60
 
 jobs:
   # One cheap LLM-free job owns the whole admission: which event is an AI request at all,
@@ -110,9 +43,8 @@ jobs:
   gate:
     name: Gate the AI request
     if: >-
-      ${{ inputs.trigger != '' ||
-      (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, format('@{0}', inputs.agent_login)) && github.event.sender.login != inputs.agent_login && github.event.sender.login != 'jahia-ci') ||
-      (github.event.action == 'review_requested' && (github.event.requested_reviewer.login == inputs.reviewer || github.event.requested_team.slug == inputs.reviewer_team)) }}
+      ${{ (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, '@jahia-ai') && github.event.sender.login != 'jahia-ai' && github.event.sender.login != 'jahia-ci') ||
+      (github.event.action == 'review_requested' && (github.event.requested_reviewer.login == 'jahia-ai' || github.event.requested_team.slug == 'engineering-ai')) }}
     runs-on: ubuntu-slim
     # One gate at a time per issue thread for a mention — the single-agent lock the mention
     # check writes is that mutex's durable record between runs. The other triggers take a
@@ -140,11 +72,9 @@ jobs:
         id: map
         shell: bash
         env:
-          FORCED: ${{ inputs.trigger }}
           IS_MENTION: ${{ github.event_name == 'issue_comment' }}
         run: |
-          if [ -n "$FORCED" ]; then TRIGGER="$FORCED"
-          elif [ "$IS_MENTION" = "true" ]; then TRIGGER="mention"
+          if [ "$IS_MENTION" = "true" ]; then TRIGGER="mention"
           else TRIGGER="review"; fi
           echo "trigger=$TRIGGER" >> "$GITHUB_OUTPUT"
 
@@ -152,7 +82,10 @@ jobs:
         id: check
         uses: jahia/jahia-modules-action/ai-check-requester@v2
 
-      # mention: trigger filter, single-agent lock, budget ledger.
+      # mention: trigger filter, single-agent lock, budget ledger. 7200 s is the cumulative
+      # agent budget of one issue across its sessions, fixed on the first one; 65 min is the
+      # session timeout the triage grants by default, which also sizes the stale-lock rule,
+      # and the two must stay the same here and in the dispatch step below.
       - name: Check an agent session is owed
         id: mention
         if: steps.check.outputs.allowed == 'true' && steps.map.outputs.trigger == 'mention'
@@ -160,9 +93,9 @@ jobs:
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           issue_number: ${{ github.event.issue.number }}
-          agent_login: ${{ inputs.agent_login }}
-          budget_seconds: ${{ inputs.budget_seconds }}
-          timeout_job: ${{ inputs.timeout_job }}
+          agent_login: jahia-ai
+          budget_seconds: 7200
+          timeout_job: 65
 
       # review: only proceed while the review request is still pending.
       - name: Check the review request is pending
@@ -172,8 +105,8 @@ jobs:
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           pr_number: ${{ github.event.pull_request.number }}
-          reviewer: ${{ inputs.reviewer }}
-          reviewer_team: ${{ inputs.reviewer_team }}
+          reviewer: jahia-ai
+          reviewer_team: engineering-ai
 
       # Sign off early, as the reviewer account, that the request was heard. One sticky
       # comment tracks the stage of the run from here: "request received" now, rewritten by
@@ -203,7 +136,7 @@ jobs:
     name: Triage and dispatch the session
     needs: gate
     if: needs.gate.outputs.eligible == 'true'
-    runs-on: ${{ inputs.triage_runner }}
+    runs-on: ai-triage
     # The triage holds a 60-second budget of its own. This bounds a job that never starts it.
     timeout-minutes: 10
     permissions:
@@ -223,7 +156,7 @@ jobs:
       - name: Open the mTLS tunnel to internal Jahia services
         uses: jahia/jahia-modules-action/mtls-tunnel@v2
         with:
-          hosts: ${{ inputs.tunnel_hosts }}
+          hosts: litellm-prod.int.jahia.com
           ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
           bastion: ${{ vars.INFRAJAHIA_MTLS_BASTION }}
           server-name: ci-egress.jahia.com
@@ -239,7 +172,7 @@ jobs:
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
-          claude_code_version: ${{ inputs.claude_code_version }}
+          claude_code_version: stable
           reuse_installed_claude_code: "true"
           skip_smoke_tests: "true"
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
@@ -248,14 +181,18 @@ jobs:
           default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
           default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
           default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
-          cortex_ref: ${{ inputs.cortex_ref }}
+          cortex_ref: main
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
 
-      # One call for every trigger. The mention fields are empty strings for the other
-      # triggers, which the action reads as its defaults ("issue", no known budget, session
-      # 1), exactly as when the keys were not passed at all. The timeout honours the `Long AI
-      # review` label of a review, and is the plain timeout_job otherwise.
+      # One call for every trigger. The mention fields are empty strings for a review, which
+      # the action reads as its defaults ("issue", no known budget, session 1), exactly as
+      # when the keys were not passed at all. The timeout is 65 minutes (the same value the
+      # mention check's stale-lock rule was given), except for a review on a pull request
+      # carrying a label whose name contains `Long AI review` (any casing, such as
+      # `⏱️ Long AI review`): 60 minutes of pure review time. The label is how one pull
+      # request gets a longer review without a change to any workflow: add it, then request
+      # the review again.
       - name: Decide how the session runs, and dispatch it
         id: dispatch
         uses: jahia/jahia-modules-action/ai-issue-agent/triage-dispatch@v2
@@ -266,10 +203,10 @@ jobs:
           target: ${{ needs.gate.outputs.target }}
           remaining_seconds: ${{ needs.gate.outputs.remaining_seconds }}
           session_index: ${{ needs.gate.outputs.session_index }}
-          timeout_job: ${{ needs.gate.outputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
-          model: ${{ inputs.model }}
-          cortex_ref: ${{ inputs.cortex_ref }}
-          dispatch_workflow: ${{ inputs.dispatch_workflow }}
+          timeout_job: ${{ needs.gate.outputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && 60 || 65 }}
+          model: opus
+          cortex_ref: main
+          dispatch_workflow: delivery-ai-agent.yml
 
       # The triage runner is ephemeral: without this upload, the transcript of the triage
       # session is discarded with it, and only the decision reason reaches the step summary.

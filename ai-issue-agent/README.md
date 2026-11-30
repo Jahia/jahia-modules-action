@@ -363,10 +363,10 @@ environment never holds the passphrase. Any program that the session runs can st
 `jahia-ai` until the job ends. The key therefore belongs to `jahia-ai` alone, and never to
 `jahia-ci`.
 
-Per-profile model and runner defaults are not wired: `model` is a workflow input a consumer
-can already tune and the runner is the triage's decision, while profile-based tuning is a
-rollout (Phase 7) knob, not a dispatch-time decision — the profile is picked after the runner
-exists.
+Per-profile model and runner defaults are not wired: `model` is a literal of
+`reusable-ai-request.yml` and the runner is the triage's decision, while profile-based tuning
+is a rollout (Phase 7) knob, not a dispatch-time decision — the profile is picked after the
+runner exists.
 
 ## Credentials in the output of a tool
 
