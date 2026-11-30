@@ -450,11 +450,11 @@ job in the calling run down with it.
 
 All the logic lives in the
 [`reusable-ai-request.yml`](../.github/workflows/reusable-ai-request.yml) reusable
-workflow (guard job + agent job), shared by every AI trigger and called with
-`trigger: review`. The
-[`reusable-delivery-pr-chores.yml`](../.github/workflows/reusable-delivery-pr-chores.yml)
-workflow only holds the trigger condition — `review_requested` event, requested reviewer is
-`jahia-ai` or requested team is `engineering-ai` — and calls it. A repository opting in must,
+workflow, shared by every AI trigger: its `route` job holds the trigger condition —
+`review_requested` event, requested reviewer is `jahia-ai` or requested team is
+`engineering-ai` — plus the requester check, before the review guard and the agent job. The
+synced `delivery-ai-request.yml` of Jahia/.github calls it with no logic of its own. A
+repository opting in must,
 in its caller workflow:
 
 ```yaml
@@ -488,7 +488,7 @@ plus the mTLS bastion surface
 (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`, `INFRAJAHIA_MTLS_STEP_ROOT`,
 `INFRAJAHIA_MTLS_SERVER_CA`).
 
-Tuning inputs on `reusable-ai-request.yml` (all optional — `reusable-delivery-pr-chores.yml`
+Tuning inputs on `reusable-ai-request.yml` (all optional — `delivery-ai-request.yml`
 calls it with the defaults): `reviewer` (default `jahia-ai`), `reviewer_team` (default
 `engineering-ai`), `post_review` (default `true`;
 `false` = review mode), `model` (default `opus`), `instance_type`, `timeout_job`, `timeout_job_long`,

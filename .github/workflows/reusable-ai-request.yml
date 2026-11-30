@@ -1,6 +1,6 @@
-# One entry for every on-demand AI request on an issue or a pull request. The required
-# `trigger` input names the path that raised it, with the values of the dispatch contract
-# (ai-issue-agent/README.md):
+# One entry for every on-demand AI request on an issue or a pull request. A cheap `route`
+# job reads the event and names the path that raised it, with the `trigger` values of the
+# dispatch contract (ai-issue-agent/README.md):
 #
 #   - mention: a fresh comment mentioning the AI agent account (`@jahia-ai do something`)
 #     starts one bounded session working that issue or pull request, with the whole thread
@@ -13,8 +13,10 @@
 #     thread plus every pull request it links, posts ONE short comment saying where the
 #     thread stands and what happens next, then removes the label.
 #
-# Trigger filtering (which event, which account, which label) belongs to the caller,
-# typically reusable-delivery-issue-chores.yml and reusable-delivery-pr-chores.yml.
+# The caller is the synced delivery-ai-request.yml of Jahia/.github: a thin workflow with no
+# logic, like delivery-ai-agent.yml on the execution side. Trigger filtering (which event,
+# which account, which label) and the requester check live HERE, in the route job, so a
+# change to them never has to re-sync ~179 repositories.
 #
 # The shape is the one reusable-ai-agent-execution.yml already has: per-trigger jobs keyed
 # on `trigger`, around the pieces that are genuinely shared. A cheap LLM-free guard on
@@ -33,9 +35,10 @@ on:
   workflow_call:
     inputs:
       trigger:
-        description: "The path that raised the request: mention (an @jahia-ai comment), review (an AI review request) or summary (a TL;DR label). The values of the dispatch contract."
+        description: "Override of the path that raised the request: mention (an @jahia-ai comment), review (an AI review request) or summary (a TL;DR label) — the values of the dispatch contract. Empty, the route job reads it from the event."
         type: string
-        required: true
+        required: false
+        default: ""
       instance_type:
         description: "Type of instances to run the inline agent job on. The chores callers pass `small` for a summary; its pre-installed CLI keeps the setup cost down."
         type: string
@@ -124,16 +127,6 @@ on:
         required: false
         default: 60
       # summary only
-      target_url:
-        description: "summary: URL of the issue or pull request to summarize."
-        type: string
-        required: false
-        default: ""
-      number:
-        description: "summary: issue or pull-request number (both are issues to the REST API used by the guard)."
-        type: number
-        required: false
-        default: 0
       label:
         description: "summary: label that requests a TL;DR, and that this workflow removes once one is posted."
         type: string
@@ -151,12 +144,51 @@ on:
         default: true
 
 jobs:
+  # One cheap LLM-free job owns what the two chores workflows used to duplicate: which event
+  # is an AI request at all, which trigger it raises, and whether the requester may raise one
+  # (at least Triage access, and never jahia-ai itself — ai-check-requester). Anything else is
+  # skipped quietly: the job-level condition keeps the run at zero jobs for the countless
+  # comments and labels that are no AI request.
+  route:
+    name: Route the AI request
+    if: >-
+      ${{ inputs.trigger != '' ||
+      (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, format('@{0}', inputs.agent_login)) && github.event.sender.login != inputs.agent_login && github.event.sender.login != 'jahia-ci') ||
+      (github.event.action == 'labeled' && github.event.label.name == inputs.label) ||
+      (github.event.action == 'review_requested' && (github.event.requested_reviewer.login == inputs.reviewer || github.event.requested_team.slug == inputs.reviewer_team)) }}
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    outputs:
+      trigger: ${{ steps.map.outputs.trigger }}
+      allowed: ${{ steps.check.outputs.allowed }}
+    steps:
+      # The job condition above already matched the event in detail; this step only names it.
+      - name: Map the event to a trigger
+        id: map
+        shell: bash
+        env:
+          FORCED: ${{ inputs.trigger }}
+          IS_MENTION: ${{ github.event_name == 'issue_comment' }}
+          IS_SUMMARY: ${{ github.event.action == 'labeled' }}
+        run: |
+          if [ -n "$FORCED" ]; then TRIGGER="$FORCED"
+          elif [ "$IS_MENTION" = "true" ]; then TRIGGER="mention"
+          elif [ "$IS_SUMMARY" = "true" ]; then TRIGGER="summary"
+          else TRIGGER="review"; fi
+          echo "trigger=$TRIGGER" >> "$GITHUB_OUTPUT"
+
+      - name: Check the requester
+        id: check
+        uses: jahia/jahia-modules-action/ai-check-requester@v2
+
   # Cheap LLM-free guard of a mention: trigger filter, single-agent lock, budget ledger. The
   # concurrency group is the actual mutual exclusion — one guard at a time per issue — and the
   # lock it writes into the status comment is that mutex's durable record between runs.
   guard-mention:
     name: Check an agent session is owed
-    if: inputs.trigger == 'mention'
+    needs: route
+    if: needs.route.outputs.allowed == 'true' && needs.route.outputs.trigger == 'mention'
     runs-on: ubuntu-slim
     concurrency:
       group: ai-issue-agent-guard-${{ github.event.issue.number }}
@@ -180,7 +212,8 @@ jobs:
   # Cheap LLM-free guard of a review: only proceed while the review request is still pending.
   guard-review:
     name: Check the review request is pending
-    if: inputs.trigger == 'review'
+    needs: route
+    if: needs.route.outputs.allowed == 'true' && needs.route.outputs.trigger == 'review'
     runs-on: ubuntu-slim
     outputs:
       eligible: ${{ steps.check.outputs.eligible }}
@@ -211,7 +244,8 @@ jobs:
   # it removes the label and says why, right here, with no agent instance started.
   guard-summary:
     name: Check a TL;DR is owed
-    if: inputs.trigger == 'summary'
+    needs: route
+    if: needs.route.outputs.allowed == 'true' && needs.route.outputs.trigger == 'summary'
     runs-on: ubuntu-slim
     outputs:
       eligible: ${{ steps.check.outputs.eligible }}
@@ -220,7 +254,7 @@ jobs:
         uses: jahia/jahia-modules-action/ai-tldr/check-request@v2
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          number: ${{ inputs.number }}
+          number: ${{ github.event.issue.number || github.event.pull_request.number }}
           label: ${{ inputs.label }}
           lookback: ${{ inputs.lookback }}
 
@@ -239,7 +273,7 @@ jobs:
   # empty strings, so exactly one `eligible` comparison can hold.
   triage:
     name: Triage and dispatch the session
-    needs: [guard-mention, guard-review, guard-summary]
+    needs: [route, guard-mention, guard-review, guard-summary]
     if: >-
       ${{ always()
       && (needs.guard-mention.outputs.eligible == 'true'
@@ -304,11 +338,11 @@ jobs:
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
-          trigger: ${{ inputs.trigger }}
+          trigger: ${{ needs.route.outputs.trigger }}
           target: ${{ needs.guard-mention.outputs.target }}
           remaining_seconds: ${{ needs.guard-mention.outputs.remaining_seconds }}
           session_index: ${{ needs.guard-mention.outputs.session_index }}
-          timeout_job: ${{ inputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
+          timeout_job: ${{ needs.route.outputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
           model: ${{ inputs.model }}
           cortex_ref: ${{ inputs.cortex_ref }}
           dispatch_workflow: ${{ inputs.dispatch_workflow }}
@@ -329,7 +363,7 @@ jobs:
       # mention: tell the requester, then release the lock and bill the triage to the ledger,
       # or the stale-lock rule holds the thread for the whole timeout.
       - name: Report the refusal on the thread
-        if: steps.dispatch.outputs.refused == 'true' && inputs.trigger == 'mention'
+        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'mention'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           NUMBER: ${{ github.event.issue.number }}
@@ -346,7 +380,7 @@ jobs:
             })
 
       - name: Finalize the refused request — release the lock, settle the ledger
-        if: steps.dispatch.outputs.refused == 'true' && inputs.trigger == 'mention'
+        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'mention'
         uses: jahia/jahia-modules-action/ai-issue-agent/finalize@v2
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -356,7 +390,7 @@ jobs:
 
       # review: the sticky status comment must say why the review never comes.
       - name: Replace the status comment with the refusal
-        if: steps.dispatch.outputs.refused == 'true' && inputs.trigger == 'review' && inputs.post_review
+        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'review' && inputs.post_review
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         with:
           GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -367,10 +401,10 @@ jobs:
 
       # summary: say why, and remove the label so the thread does not retry itself.
       - name: Report the refusal and remove the label
-        if: steps.dispatch.outputs.refused == 'true' && inputs.trigger == 'summary'
+        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'summary'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
-          NUMBER: ${{ inputs.number }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
           LABEL: ${{ inputs.label }}
           REASON: ${{ steps.dispatch.outputs.refusal_reason }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -676,7 +710,7 @@ jobs:
     # One TL;DR at a time per thread: a label re-applied while one is in flight waits, and the
     # guard then sees the comment the first run posted.
     concurrency:
-      group: ai-tldr-${{ github.repository }}-${{ inputs.number }}
+      group: ai-tldr-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
       id-token: write
@@ -713,7 +747,7 @@ jobs:
         id: tldr
         uses: jahia/jahia-modules-action/ai-tldr@v2
         with:
-          target_url: ${{ inputs.target_url }}
+          target_url: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ inputs.model }}
@@ -746,7 +780,7 @@ jobs:
         if: failure() && inputs.post_comment
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
-          NUMBER: ${{ inputs.number }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
           LABEL: ${{ inputs.label }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
