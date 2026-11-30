@@ -30137,7 +30137,7 @@ exports.selectableRunners = selectableRunners;
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.buildContext = exports.readEvent = void 0;
+exports.buildContext = exports.parseRemainingSeconds = exports.readEvent = void 0;
 const runners_1 = __nccwpck_require__(9348);
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value) => (typeof value === 'string' ? value : '');
@@ -30214,6 +30214,10 @@ exports.readEvent = readEvent;
 // long thread from being refused for its length.
 const MAX_BODY = 4000;
 const MAX_REQUEST = 2000;
+// An empty input is a caller that knows no budget, never a zero-second budget: Number('') is 0,
+// and a zero budget makes the tool reject every sized decision as over it.
+const parseRemainingSeconds = (input) => input === '' ? Number.NaN : Number(input);
+exports.parseRemainingSeconds = parseRemainingSeconds;
 // A mention sends no trigger field, so its context stays the one a cortex without the field accepts.
 const buildContext = (parsed, remainingSeconds, trigger = 'mention') => ({
     ...(trigger === 'mention' ? {} : { trigger }),
@@ -30369,7 +30373,7 @@ const run = async () => {
         if (parsed.origin.repo.toLowerCase() !== repository.toLowerCase()) {
             throw new Error(`the thread is in ${parsed.origin.repo}, not in ${repository}`);
         }
-        const remainingSeconds = Number(core.getInput('remaining_seconds'));
+        const remainingSeconds = (0, context_1.parseRemainingSeconds)(core.getInput('remaining_seconds'));
         const directory = (0, node_path_1.join)(cortexPath, 'scratchpad', 'jahia-ai-triage');
         (0, node_fs_1.mkdirSync)(directory, { recursive: true });
         const contextPath = (0, node_path_1.join)(directory, 'context.json');

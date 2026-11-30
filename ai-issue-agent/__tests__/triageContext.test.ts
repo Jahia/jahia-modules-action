@@ -1,5 +1,5 @@
 import { RUNNER_FLAVOURS } from '../src/runners'
-import { buildContext, readEvent } from '../src/triage/context'
+import { buildContext, parseRemainingSeconds, readEvent } from '../src/triage/context'
 
 const event = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   issue: {
@@ -103,6 +103,20 @@ describe('buildContext', () => {
   it('rounds the remaining budget down, and accepts zero', () => {
     expect(buildContext(parsed, 12.9).remaining_budget_seconds).toBe(12)
     expect(buildContext(parsed, 0).remaining_budget_seconds).toBe(0)
+  })
+})
+
+describe('parseRemainingSeconds', () => {
+  it('reads a number', () => {
+    expect(parseRemainingSeconds('3587')).toBe(3587)
+  })
+
+  it('reads an empty input as no known budget, never as a zero budget', () => {
+    const parsed = readEvent(event(), 'issue')
+    expect(parseRemainingSeconds('')).toBeNaN()
+    expect(buildContext(parsed, parseRemainingSeconds(''))).not.toHaveProperty(
+      'remaining_budget_seconds',
+    )
   })
 })
 

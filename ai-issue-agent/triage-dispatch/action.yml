@@ -17,7 +17,7 @@ inputs:
     required: false
     default: 'mention'
   remaining_seconds:
-    description: 'Seconds left in the budget of the thread, from the guard.'
+    description: 'Seconds left in the budget of the thread, from the guard. Empty means no known budget: the triage sizes freely, and the dispatched session takes timeout_job.'
     required: false
     default: ''
   session_index:
