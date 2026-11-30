@@ -282,14 +282,19 @@ jobs:
     name: AI TL;DR
     needs: ai-authorize
     if: ${{ needs.ai-authorize.outputs.allowed == 'true' && github.event.action == 'labeled' && github.event.label.name == '🤖 TL;DR' }}
-    uses: jahia/jahia-modules-action/.github/workflows/reusable-ai-tldr.yml@v2
+    uses: ./.github/workflows/reusable-ai-request.yml
     permissions:
       id-token: write
       contents: read
       issues: write
     with:
+      trigger: summary
       target_url: ${{ github.event.issue.html_url }}
       number: ${{ github.event.issue.number }}
+      # The summary flavour of the shared workflow: a short session on the small warm runner.
+      instance_type: small
+      timeout_job: 20
+      model: sonnet
     secrets: inherit
 
   # jahia-ai was mentioned in a fresh comment on an issue or a pull request (GitHub raises
@@ -302,7 +307,9 @@ jobs:
     name: AI Issue Agent
     needs: ai-authorize
     if: ${{ needs.ai-authorize.outputs.allowed == 'true' && github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, '@jahia-ai') && github.event.sender.login != 'jahia-ai' && github.event.sender.login != 'jahia-ci' }}
-    uses: jahia/jahia-modules-action/.github/workflows/reusable-ai-issue-agent.yml@v2
+    uses: ./.github/workflows/reusable-ai-request.yml
+    with:
+      trigger: mention
     permissions:
       id-token: write
       contents: read

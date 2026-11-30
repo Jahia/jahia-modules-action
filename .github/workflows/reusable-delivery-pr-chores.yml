@@ -158,12 +158,16 @@ jobs:
   # AI review, only when explicitly requested from the jahia-ai account or the engineering-ai
   # team (never on PR updates). A team request leaves requested_reviewer empty and fills
   # requested_team, whose slug is matched.
-  # All the logic lives in reusable-ai-pr-review.yml; requirements in ai-pr-review/README.md.
+  # All the logic lives in reusable-ai-request.yml; requirements in ai-pr-review/README.md.
+  # The local `uses:` resolves at the same commit as this file, so the pair can never skew
+  # across releases, and a branch test exercises both layers.
   ai-review:
     name: AI Review
     needs: ai-authorize
     if: needs.ai-authorize.outputs.allowed == 'true' && github.event.action == 'review_requested' && (github.event.requested_reviewer.login == 'jahia-ai' || github.event.requested_team.slug == 'engineering-ai')
-    uses: jahia/jahia-modules-action/.github/workflows/reusable-ai-pr-review.yml@v2
+    uses: ./.github/workflows/reusable-ai-request.yml
+    with:
+      trigger: review
     permissions:
       id-token: write
       contents: read
@@ -195,12 +199,17 @@ jobs:
     name: AI TL;DR
     needs: ai-authorize
     if: ${{ needs.ai-authorize.outputs.allowed == 'true' && github.event.action == 'labeled' && github.event.label.name == '🤖 TL;DR' }}
-    uses: jahia/jahia-modules-action/.github/workflows/reusable-ai-tldr.yml@v2
+    uses: ./.github/workflows/reusable-ai-request.yml
     permissions:
       id-token: write
       contents: read
       pull-requests: write
     with:
+      trigger: summary
       target_url: ${{ github.event.pull_request.html_url }}
       number: ${{ github.event.pull_request.number }}
+      # The summary flavour of the shared workflow: a short session on the small warm runner.
+      instance_type: small
+      timeout_job: 20
+      model: sonnet
     secrets: inherit
