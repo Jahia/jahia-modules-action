@@ -1,6 +1,7 @@
-# One entry for every on-demand AI request on an issue or a pull request. A cheap `route`
-# job reads the event and names the path that raised it, with the `trigger` values of the
-# dispatch contract (ai-issue-agent/README.md):
+# One entry for every on-demand AI request on an issue or a pull request. A cheap LLM-free
+# `gate` job owns the whole admission decision: it reads the event, names the path that
+# raised it with the `trigger` values of the dispatch contract (ai-issue-agent/README.md),
+# checks the requester, and runs the per-trigger eligibility check:
 #
 #   - mention: a fresh comment mentioning the AI agent account (`@jahia-ai do something`)
 #     starts one bounded session working that issue or pull request, with the whole thread
@@ -15,19 +16,19 @@
 #
 # The caller is the synced delivery-ai-request.yml of Jahia/.github: a thin workflow with no
 # logic, like delivery-ai-agent.yml on the execution side. Trigger filtering (which event,
-# which account, which label) and the requester check live HERE, in the route job, so a
-# change to them never has to re-sync ~179 repositories.
+# which account, which label) and every admission rule live HERE, so a change to them never
+# has to re-sync ~179 repositories.
 #
-# The shape is the one reusable-ai-agent-execution.yml already has: per-trigger jobs keyed
-# on `trigger`, around the pieces that are genuinely shared. A cheap LLM-free guard on
-# ubuntu-slim owns eligibility (one guard job per trigger — they check different things and
-# produce different outputs), then ONE triage job decides how an admitted session runs and
-# dispatches it, and only when the triage could not dispatch does the per-trigger inline job
-# run the session as it always did. A `refused` triage runs nothing at all, and the refusal
-# aftermath stays per-trigger inside the triage job.
+# Every admitted request is dispatched. The `triage` job, on the warm ai-triage runner,
+# decides HOW the session runs (persona, runner, timeout, model) and starts the execution
+# workflow of the repository (delivery-ai-agent.yml, which calls
+# reusable-ai-agent-execution.yml) with that decision. The session machinery therefore lives
+# in ONE place, the execution workflow: this workflow runs no agent session itself. A
+# `refused` triage runs nothing at all — the request was screened as harmful — and a triage
+# that fails, or cannot dispatch, fails the run, tells the thread, and leaves the retry
+# handle in place: the pending review request, the TL;DR label, a fresh mention.
 #
-# The agent jobs run a real Claude Code session (cortex harness, LiteLLM through the IT
-# mTLS bastion). Requirements: ai-issue-agent/README.md, ai-pr-review/README.md,
+# Requirements of the dispatched session: ai-issue-agent/README.md, ai-pr-review/README.md,
 # ai-tldr/README.md.
 name: AI Request
 
@@ -35,22 +36,17 @@ on:
   workflow_call:
     inputs:
       trigger:
-        description: "Override of the path that raised the request: mention (an @jahia-ai comment), review (an AI review request) or summary (a TL;DR label) — the values of the dispatch contract. Empty, the route job reads it from the event."
+        description: "Override of the path that raised the request: mention (an @jahia-ai comment), review (an AI review request) or summary (a TL;DR label) — the values of the dispatch contract. Empty, the gate job reads it from the event."
         type: string
         required: false
         default: ""
-      instance_type:
-        description: "Type of instances to run the inline agent job on. The chores callers pass `small` for a summary; its pre-installed CLI keeps the setup cost down."
-        type: string
-        required: false
-        default: "self-hosted"
       timeout_job:
-        description: "Timeout (in minutes) of the inline agent job. For a mention it also feeds the guard's stale-lock rule; for a review it is also the knob to raise when a review keeps getting cut short. The chores callers pass 20 for a summary."
+        description: "Timeout (in minutes) the triage gives the dispatched session. For a mention it also feeds the gate's stale-lock rule; for a review it is the knob to raise when a review keeps getting cut short."
         type: number
         required: false
         default: 65
       model:
-        description: "Model the agent runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim). The chores callers pass `sonnet` for a summary."
+        description: "Model the session runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim). The triage may pick a lighter one per trigger."
         type: string
         required: false
         default: "opus"
@@ -69,13 +65,8 @@ on:
         type: string
         required: false
         default: "litellm-prod.int.jahia.com"
-      debug:
-        description: "Run the agent with debug detail in the logs."
-        type: boolean
-        required: false
-        default: false
       triage_runner:
-        description: "Runner label of the triage job, which only runs in a repository that sets the variable AI_AGENT_DISPATCH to true."
+        description: "Runner label of the triage job."
         type: string
         required: false
         default: "ai-triage"
@@ -95,16 +86,6 @@ on:
         type: number
         required: false
         default: 7200
-      project_url:
-        description: "mention: organization project the issue is attached to at session start (board hygiene)."
-        type: string
-        required: false
-        default: "https://github.com/orgs/Jahia/projects/50"
-      status_on_start:
-        description: "mention: value the board's Status field takes when a session starts (empty leaves Status untouched)."
-        type: string
-        required: false
-        default: "In Progress"
       # review only
       reviewer:
         description: "review: GitHub username of the AI reviewer account (the review only runs while this user's review request is pending)."
@@ -116,19 +97,14 @@ on:
         type: string
         required: false
         default: "engineering-ai"
-      post_review:
-        description: "review: submit the review on the PR (false = review mode: store the would-be review in the run artifact instead)."
-        type: boolean
-        required: false
-        default: true
       timeout_job_long:
-        description: "review: timeout (in minutes) of the agent job when the pull request carries a label whose name contains `Long AI review` (any casing, such as `⏱️ Long AI review`). The label is how one pull request gets a longer review without a change to any workflow: add it, then request the review again."
+        description: "review: timeout (in minutes) the triage gives the review session when the pull request carries a label whose name contains `Long AI review` (any casing, such as `⏱️ Long AI review`). The label is how one pull request gets a longer review without a change to any workflow: add it, then request the review again."
         type: number
         required: false
         default: 60
       # summary only
       label:
-        description: "summary: label that requests a TL;DR, and that this workflow removes once one is posted."
+        description: "summary: label that requests a TL;DR, and that the dispatched session removes once one is posted."
         type: string
         required: false
         default: "🤖 TL;DR"
@@ -137,31 +113,43 @@ on:
         type: number
         required: false
         default: 3
-      post_comment:
-        description: "summary: post the TL;DR on the thread (false = review mode: store the would-be comment in the run artifact instead)."
-        type: boolean
-        required: false
-        default: true
 
 jobs:
-  # One cheap LLM-free job owns what the two chores workflows used to duplicate: which event
-  # is an AI request at all, which trigger it raises, and whether the requester may raise one
-  # (at least Triage access, and never jahia-ai itself — ai-check-requester). Anything else is
-  # skipped quietly: the job-level condition keeps the run at zero jobs for the countless
-  # comments and labels that are no AI request.
-  route:
-    name: Route the AI request
+  # One cheap LLM-free job owns the whole admission: which event is an AI request at all,
+  # which trigger it raises, whether the requester may raise one (at least Triage access, and
+  # never jahia-ai itself — ai-check-requester), and the per-trigger eligibility check that
+  # used to be a guard job of its own. Anything else is skipped quietly: the job-level
+  # condition keeps the run at zero jobs for the countless comments and labels that are no
+  # AI request, and the per-trigger checks are steps, so an admitted request pays one runner
+  # pickup here, not two.
+  gate:
+    name: Gate the AI request
     if: >-
       ${{ inputs.trigger != '' ||
       (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, format('@{0}', inputs.agent_login)) && github.event.sender.login != inputs.agent_login && github.event.sender.login != 'jahia-ci') ||
       (github.event.action == 'labeled' && github.event.label.name == inputs.label) ||
       (github.event.action == 'review_requested' && (github.event.requested_reviewer.login == inputs.reviewer || github.event.requested_team.slug == inputs.reviewer_team)) }}
     runs-on: ubuntu-slim
+    # One gate at a time per issue thread for a mention — the single-agent lock the mention
+    # check writes is that mutex's durable record between runs. The other triggers take a
+    # run-unique group, so two requests on two threads never queue on each other. The event,
+    # not the mapped trigger, picks the group: a job-level key cannot read a step output,
+    # and only an issue_comment event can be a mention (the `trigger` override is a test
+    # knob, exempt on purpose).
+    concurrency:
+      group: ${{ github.event_name == 'issue_comment' && format('ai-issue-agent-guard-{0}', github.event.issue.number) || format('ai-request-gate-{0}', github.run_id) }}
+      cancel-in-progress: false
     permissions:
       contents: read
     outputs:
       trigger: ${{ steps.map.outputs.trigger }}
-      allowed: ${{ steps.check.outputs.allowed }}
+      # Exactly one check step runs; a skipped step's outputs are empty strings, so the
+      # first non-empty value is the one check that ran.
+      eligible: ${{ steps.mention.outputs.eligible || steps.review.outputs.eligible || steps.summary.outputs.eligible }}
+      # mention only — empty for the other triggers, which the triage reads as its defaults.
+      remaining_seconds: ${{ steps.mention.outputs.remaining_seconds }}
+      session_index: ${{ steps.mention.outputs.session_index }}
+      target: ${{ steps.mention.outputs.target }}
     steps:
       # The job condition above already matched the event in detail; this step only names it.
       - name: Map the event to a trigger
@@ -182,25 +170,10 @@ jobs:
         id: check
         uses: jahia/jahia-modules-action/ai-check-requester@v2
 
-  # Cheap LLM-free guard of a mention: trigger filter, single-agent lock, budget ledger. The
-  # concurrency group is the actual mutual exclusion — one guard at a time per issue — and the
-  # lock it writes into the status comment is that mutex's durable record between runs.
-  guard-mention:
-    name: Check an agent session is owed
-    needs: route
-    if: needs.route.outputs.allowed == 'true' && needs.route.outputs.trigger == 'mention'
-    runs-on: ubuntu-slim
-    concurrency:
-      group: ai-issue-agent-guard-${{ github.event.issue.number }}
-      cancel-in-progress: false
-    outputs:
-      eligible: ${{ steps.check.outputs.eligible }}
-      remaining_seconds: ${{ steps.check.outputs.remaining_seconds }}
-      session_index: ${{ steps.check.outputs.session_index }}
-      trigger: ${{ steps.check.outputs.trigger }}
-      target: ${{ steps.check.outputs.target }}
-    steps:
-      - id: check
+      # mention: trigger filter, single-agent lock, budget ledger.
+      - name: Check an agent session is owed
+        id: mention
+        if: steps.check.outputs.allowed == 'true' && steps.map.outputs.trigger == 'mention'
         uses: jahia/jahia-modules-action/ai-issue-agent/check-request@v2
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -209,16 +182,10 @@ jobs:
           budget_seconds: ${{ inputs.budget_seconds }}
           timeout_job: ${{ inputs.timeout_job }}
 
-  # Cheap LLM-free guard of a review: only proceed while the review request is still pending.
-  guard-review:
-    name: Check the review request is pending
-    needs: route
-    if: needs.route.outputs.allowed == 'true' && needs.route.outputs.trigger == 'review'
-    runs-on: ubuntu-slim
-    outputs:
-      eligible: ${{ steps.check.outputs.eligible }}
-    steps:
-      - id: check
+      # review: only proceed while the review request is still pending.
+      - name: Check the review request is pending
+        id: review
+        if: steps.check.outputs.allowed == 'true' && steps.map.outputs.trigger == 'review'
         uses: jahia/jahia-modules-action/ai-pr-review/check-request@v2
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -226,31 +193,25 @@ jobs:
           reviewer: ${{ inputs.reviewer }}
           reviewer_team: ${{ inputs.reviewer_team }}
 
-      # Sign off early, as the reviewer account, that the request was heard. One sticky comment
-      # tracks the stage of the run from here: "waiting for a runner" now, "review in progress"
-      # once the agent environment is up, then deleted on success (the review takes its place)
-      # or rewritten into a failure note otherwise.
-      - name: Post the status comment — waiting for a runner
-        if: steps.check.outputs.eligible == 'true' && inputs.post_review
+      # Sign off early, as the reviewer account, that the request was heard. One sticky
+      # comment tracks the stage of the run from here: "request received" now, rewritten by
+      # the dispatched session ("review in progress", then the review or a failure note), or
+      # by the triage below when the request is refused or the dispatch fails.
+      - name: Post the status comment — review request received
+        if: steps.review.outputs.eligible == 'true'
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         with:
           GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           header: ai-pr-review-status
           number: ${{ github.event.pull_request.number }}
           message: |
-            🤖 Review request received — waiting for a runner. Follow the [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}); this comment will be replaced by the review.
+            🤖 Review request received — triaging. Follow the [request run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}); this comment will be replaced by the review.
 
-  # Cheap LLM-free guard of a summary. The "posted too recently" refusal lives in the action:
-  # it removes the label and says why, right here, with no agent instance started.
-  guard-summary:
-    name: Check a TL;DR is owed
-    needs: route
-    if: needs.route.outputs.allowed == 'true' && needs.route.outputs.trigger == 'summary'
-    runs-on: ubuntu-slim
-    outputs:
-      eligible: ${{ steps.check.outputs.eligible }}
-    steps:
-      - id: check
+      # summary: the "posted too recently" refusal lives in the action: it removes the label
+      # and says why, right here, with no agent instance started.
+      - name: Check a TL;DR is owed
+        id: summary
+        if: steps.check.outputs.allowed == 'true' && steps.map.outputs.trigger == 'summary'
         uses: jahia/jahia-modules-action/ai-tldr/check-request@v2
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -258,28 +219,20 @@ jobs:
           label: ${{ inputs.label }}
           lookback: ${{ inputs.lookback }}
 
-  # Opt-in, per repository: only a repository that sets the variable AI_AGENT_DISPATCH to true
-  # gets this job — ONE job whatever the trigger, since the decision machinery is the same. A
-  # short triage on the warm ai-triage runner decides the runner, the timeout and the model of
-  # the session, and dispatches the execution workflow of the repository with them.
+  # ONE job whatever the trigger, and the only job that runs Claude here. A short triage on
+  # the warm ai-triage runner decides the runner, the timeout and the model of the session,
+  # and dispatches the execution workflow of the repository with them. The job never decides
+  # whether a session runs — the gate decided that — only how.
   #
-  # The job never decides whether a session runs, only how. When it cannot dispatch, its output
-  # `dispatched` is not true, and the per-trigger inline job below runs the session as it always
-  # did. So a failed, late or wrong triage costs no more than the path it replaces. A `refused`
-  # triage runs nothing at all — the request was screened as harmful — and the aftermath of a
-  # refusal stays per-trigger: the three step groups at the end of this job.
-  #
-  # always() because two of the three guards are always skipped; a skipped guard's outputs are
-  # empty strings, so exactly one `eligible` comparison can hold.
+  # Three endings. Dispatched: the execution workflow owns the thread from here. Refused:
+  # the request was screened as harmful, nothing runs, and the aftermath below tells the
+  # requester, per trigger. Failed (a step failed, or nothing was dispatched): the run fails
+  # loudly, the failure aftermath tells the thread, and the retry handle stays in place —
+  # the pending review request, the TL;DR label, a fresh mention.
   triage:
     name: Triage and dispatch the session
-    needs: [route, guard-mention, guard-review, guard-summary]
-    if: >-
-      ${{ always()
-      && (needs.guard-mention.outputs.eligible == 'true'
-       || needs.guard-review.outputs.eligible == 'true'
-       || needs.guard-summary.outputs.eligible == 'true')
-      && vars.AI_AGENT_DISPATCH == 'true' }}
+    needs: gate
+    if: needs.gate.outputs.eligible == 'true'
     runs-on: ${{ inputs.triage_runner }}
     # The triage holds a 60-second budget of its own. This bounds a job that never starts it.
     timeout-minutes: 10
@@ -290,8 +243,8 @@ jobs:
       dispatched: ${{ steps.dispatch.outputs.dispatched }}
       refused: ${{ steps.dispatch.outputs.refused }}
     steps:
-      # The ledger of a mention bills a refused request from here: the triage ran, and nothing
-      # else will. The stamp is free for the other triggers, which hold no ledger.
+      # The ledger of a mention bills a refused or failed request from here: the triage ran,
+      # and nothing else will. The stamp is free for the other triggers, which hold no ledger.
       - name: Stamp the triage start
         id: triage-session
         shell: bash
@@ -309,8 +262,9 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      # The triage call is the smoke test, and the fallback covers its failure, so both model
-      # round trips of the setup are skipped. The warm runner already carries the CLI.
+      # The triage call is the smoke test, and the failure aftermath covers its failure, so
+      # both model round trips of the setup are skipped. The warm runner already carries the
+      # CLI.
       - name: Set up Claude Code and the cortex harness
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
@@ -328,9 +282,9 @@ jobs:
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
 
-      # One call for every trigger. The guard-mention fields are empty strings for the other
-      # triggers, which the action reads as its defaults ("issue", no known budget, session 1),
-      # exactly as when the keys were not passed at all. The timeout honours the `Long AI
+      # One call for every trigger. The mention fields are empty strings for the other
+      # triggers, which the action reads as its defaults ("issue", no known budget, session
+      # 1), exactly as when the keys were not passed at all. The timeout honours the `Long AI
       # review` label of a review, and is the plain timeout_job otherwise.
       - name: Decide how the session runs, and dispatch it
         id: dispatch
@@ -338,17 +292,17 @@ jobs:
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
-          trigger: ${{ needs.route.outputs.trigger }}
-          target: ${{ needs.guard-mention.outputs.target }}
-          remaining_seconds: ${{ needs.guard-mention.outputs.remaining_seconds }}
-          session_index: ${{ needs.guard-mention.outputs.session_index }}
-          timeout_job: ${{ needs.route.outputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
+          trigger: ${{ needs.gate.outputs.trigger }}
+          target: ${{ needs.gate.outputs.target }}
+          remaining_seconds: ${{ needs.gate.outputs.remaining_seconds }}
+          session_index: ${{ needs.gate.outputs.session_index }}
+          timeout_job: ${{ needs.gate.outputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
           model: ${{ inputs.model }}
           cortex_ref: ${{ inputs.cortex_ref }}
           dispatch_workflow: ${{ inputs.dispatch_workflow }}
 
-      # The triage runner is ephemeral: without this upload, the transcript of the triage session
-      # is discarded with it, and only the decision reason reaches the step summary.
+      # The triage runner is ephemeral: without this upload, the transcript of the triage
+      # session is discarded with it, and only the decision reason reaches the step summary.
       - name: Upload the triage logs to GitHub
         if: always() && steps.dispatch.outcome != 'skipped'
         uses: jahia/jahia-modules-action/upload-artifact@v2
@@ -358,12 +312,21 @@ jobs:
           path: ${{ steps.setup.outputs.cortex_path }}/scratchpad/jahia-ai-triage
           retention-days: 2
 
+      # Dispatch is the only path to a session, so "ran fine but dispatched nothing" is a
+      # failure, not a quiet end: fail here and let the failure aftermath tell the thread.
+      - name: Fail the run when nothing was dispatched
+        if: steps.dispatch.outputs.refused != 'true' && steps.dispatch.outputs.dispatched != 'true'
+        shell: bash
+        run: |
+          echo "::error::The triage completed without dispatching a session; the failure aftermath reports it on the thread."
+          exit 1
+
       # A refusal runs nothing, so this job owns the aftermath, per trigger.
       #
       # mention: tell the requester, then release the lock and bill the triage to the ledger,
       # or the stale-lock rule holds the thread for the whole timeout.
       - name: Report the refusal on the thread
-        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'mention'
+        if: steps.dispatch.outputs.refused == 'true' && needs.gate.outputs.trigger == 'mention'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           NUMBER: ${{ github.event.issue.number }}
@@ -380,7 +343,7 @@ jobs:
             })
 
       - name: Finalize the refused request — release the lock, settle the ledger
-        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'mention'
+        if: steps.dispatch.outputs.refused == 'true' && needs.gate.outputs.trigger == 'mention'
         uses: jahia/jahia-modules-action/ai-issue-agent/finalize@v2
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -390,7 +353,7 @@ jobs:
 
       # review: the sticky status comment must say why the review never comes.
       - name: Replace the status comment with the refusal
-        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'review' && inputs.post_review
+        if: steps.dispatch.outputs.refused == 'true' && needs.gate.outputs.trigger == 'review'
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         with:
           GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -401,7 +364,7 @@ jobs:
 
       # summary: say why, and remove the label so the thread does not retry itself.
       - name: Report the refusal and remove the label
-        if: steps.dispatch.outputs.refused == 'true' && needs.route.outputs.trigger == 'summary'
+        if: steps.dispatch.outputs.refused == 'true' && needs.gate.outputs.trigger == 'summary'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
@@ -429,355 +392,72 @@ jobs:
               if (error.status !== 404) throw error
             }
 
-  # Inline fallback of a mention. No concurrency group here, on purpose: the guard's lock
-  # already guarantees one session per issue, and an Actions group would QUEUE a duplicate
-  # instead of preventing it.
-  #
-  # The condition holds four cases. Without the triage (the variable is not set), the job runs as
-  # it always did. When the triage failed or could not dispatch, it runs the session inline on
-  # the default parameters. When the triage dispatched, it does not run: the dispatched session
-  # replaces it. When the triage refused the request, nothing runs it, dispatched or inline.
-  # always() is needed because a skipped triage would skip this job otherwise — and a skipped
-  # guard-mention (another trigger) leaves `result` at 'skipped', so only its own trigger
-  # reaches this job.
-  agent:
-    name: Run the agent session
-    needs: [guard-mention, triage]
-    if: >-
-      ${{ always()
-      && needs.guard-mention.result == 'success'
-      && needs.guard-mention.outputs.eligible == 'true'
-      && needs.triage.outputs.dispatched != 'true'
-      && needs.triage.outputs.refused != 'true' }}
-    runs-on: ${{ inputs.instance_type }}
-    timeout-minutes: ${{ inputs.timeout_job }}
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      # The ledger bills the session from this instant: runner queue time is free,
-      # everything from here to finalize is not.
-      - name: Stamp the session start
-        id: session
-        shell: bash
-        run: |
-          echo "started_epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
-          # The QA-server artifact folder is named HERE, not at upload time: the agent's
-          # comment footer links it from the session's first comment, hours before the
-          # upload exists, and a run crossing midnight must not break that link. The
-          # delete-on-<date> prefix drives the QA server's cleanup (upload-artifact uses
-          # the name verbatim when it carries the prefix); the date matches the upload
-          # step's retention-days.
-          ARTIFACTS_EXPIRY=$(date -u -d "+30 days" +%Y-%m-%d)
-          ARTIFACTS_NAME="delete-on-${ARTIFACTS_EXPIRY}_$(echo "$GITHUB_REPOSITORY" | sed 's#/#_#g')_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          echo "artifacts_expiry=$ARTIFACTS_EXPIRY" >> "$GITHUB_OUTPUT"
-          echo "artifacts_name=$ARTIFACTS_NAME" >> "$GITHUB_OUTPUT"
-          echo "artifacts_url=https://qa.jahia.com/artifacts-ci/${ARTIFACTS_NAME}/" >> "$GITHUB_OUTPUT"
-
-      # Board hygiene: the issue the session works on is always on the delivery board,
-      # prioritized, truthfully statused, with a default squad when none is set.
-      # GH_ISSUES_PRS_CHORES is the token the other chores jobs already use against this
-      # project. continue-on-error: a board mismatch is an annotation to fix, never a
-      # reason to lose the session. A pull request stays off the board: the board tracks
-      # issues, and the pull request's issue is already there.
-      - name: Project hygiene — the delivery board reflects this session
-        if: needs.guard-mention.outputs.target == 'issue'
-        continue-on-error: true
-        uses: jahia/jahia-modules-action/ai-issue-agent/project-hygiene@v2
+      # A failure runs nothing either — the tunnel, the setup, the dispatch or the check
+      # above failed — so this job owns that aftermath too, per trigger. The fallback that
+      # used to absorb a failed triage is gone on purpose: the thread hears about the
+      # failure, and the retry handle stays in place. `refused`/`dispatched` guards keep
+      # these steps out of a refusal (its own aftermath ran) and out of a late failure after
+      # a successful dispatch (the execution workflow owns the thread then). cancelled()
+      # covers the job timeout, which is neither success nor failure.
+      #
+      # mention: tell the requester, then release the lock, or the stale-lock rule holds the
+      # thread for the whole timeout.
+      - name: Report the failure on the thread
+        if: >-
+          ${{ (failure() || cancelled())
+          && needs.gate.outputs.trigger == 'mention'
+          && steps.dispatch.outputs.refused != 'true'
+          && steps.dispatch.outputs.dispatched != 'true' }}
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
-          github_token: ${{ secrets.GH_ISSUES_PRS_CHORES }}
-          issue_number: ${{ github.event.issue.number }}
-          project_url: ${{ inputs.project_url }}
-          status: ${{ inputs.status_on_start }}
+          github-token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          script: |
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: Number(process.env.NUMBER),
+              body: `⚠️ The [triage run](${process.env.RUN_URL}) failed before a session could start. Mention the agent again to retry.`,
+            })
 
-      - name: Open the mTLS tunnel to internal Jahia services
-        uses: jahia/jahia-modules-action/mtls-tunnel@v2
-        with:
-          hosts: ${{ inputs.tunnel_hosts }}
-          ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
-          bastion: ${{ vars.INFRAJAHIA_MTLS_BASTION }}
-          server-name: ci-egress.jahia.com
-          audience: jahia-ci-egress
-          step-root: ${{ secrets.INFRAJAHIA_MTLS_STEP_ROOT }}
-          server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
-          canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
-
-      - name: Set up Claude Code and the cortex harness
-        id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
-        with:
-          claude_code_version: ${{ inputs.claude_code_version }}
-          anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
-          anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
-          cortex_ref: ${{ inputs.cortex_ref }}
-          cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-
-      - name: Run the agent session
-        id: run
-        uses: jahia/jahia-modules-action/ai-issue-agent/run@v2
-        with:
-          issue_url: ${{ github.event.issue.html_url }}
-          target: ${{ needs.guard-mention.outputs.target }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          gpg_key: ${{ secrets.AI_AGENT_GPG_KEY }}
-          gpg_key_id: ${{ secrets.AI_AGENT_GPG_KEY_ID }}
-          gpg_key_passphrase: ${{ secrets.AI_AGENT_GPG_KEY_PASSPHRASE }}
-          cortex_path: ${{ steps.setup.outputs.cortex_path }}
-          model: ${{ inputs.model }}
-          agent_login: ${{ inputs.agent_login }}
-          remaining_seconds: ${{ needs.guard-mention.outputs.remaining_seconds }}
-          session_index: ${{ needs.guard-mention.outputs.session_index }}
-          # The action stops the agent a few minutes before this budget is up, so the
-          # artifact uploads below still run with time to spare. The reserve is subtracted
-          # inside the action: GitHub Actions expressions have no arithmetic operators.
-          job_timeout_minutes: ${{ inputs.timeout_job }}
-          debug: ${{ inputs.debug }}
-          jahia_artifacts_url: ${{ steps.session.outputs.artifacts_url }}
-          jahia_artifacts_expiry: ${{ steps.session.outputs.artifacts_expiry }}
-
-      # outcome != 'skipped': no logs exist when an earlier step already failed
-      - name: Upload session logs to GitHub
-        if: always() && steps.run.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "github"
-          name: ai-issue-agent-logs
-          path: ${{ runner.temp }}/issue-agent-logs
-          retention-days: 2
-
-      - name: Upload session logs to Jahia servers
-        if: always() && steps.run.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "jahia"
-          name: ${{ steps.session.outputs.artifacts_name }}
-          path: ${{ runner.temp }}/issue-agent-logs
-          retention-days: 30
-          ssh-key: ${{ secrets.BASTION_SSH_PRIVATE_KEY_JAHIACI }}
-
-      # always(): the lock must be released and the session billed whatever the agent did.
-      - name: Finalize the session — release the lock, settle the ledger
-        if: always()
+      - name: Finalize the failed request — release the lock, settle the ledger
+        if: >-
+          ${{ (failure() || cancelled())
+          && needs.gate.outputs.trigger == 'mention'
+          && steps.dispatch.outputs.refused != 'true'
+          && steps.dispatch.outputs.dispatched != 'true' }}
         uses: jahia/jahia-modules-action/ai-issue-agent/finalize@v2
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           issue_number: ${{ github.event.issue.number }}
-          session_started_epoch: ${{ steps.session.outputs.started_epoch }}
+          session_started_epoch: ${{ steps.triage-session.outputs.started_epoch }}
           outcome: ${{ job.status }}
 
-  # Inline fallback of a review: the same four-case condition, on guard-review.
-  review:
-    name: Review the PR with Claude Code
-    needs: [guard-review, triage]
-    if: >-
-      ${{ always()
-      && needs.guard-review.result == 'success'
-      && needs.guard-review.outputs.eligible == 'true'
-      && needs.triage.outputs.dispatched != 'true'
-      && needs.triage.outputs.refused != 'true' }}
-    runs-on: ${{ inputs.instance_type }}
-    # A pull request labelled `Long AI review` gets the longer budget. `join` then `contains`
-    # matches a part of a label name, whatever its emoji and its casing. The same expression
-    # feeds `job_timeout_minutes` below, and the two must stay the same.
-    timeout-minutes: ${{ contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
-    # One review at a time per PR: a re-request arriving while a review is in flight waits.
-    concurrency:
-      group: ai-pr-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - name: Open the mTLS tunnel to internal Jahia services
-        uses: jahia/jahia-modules-action/mtls-tunnel@v2
-        with:
-          hosts: ${{ inputs.tunnel_hosts }}
-          ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
-          bastion: ${{ vars.INFRAJAHIA_MTLS_BASTION }}
-          server-name: ci-egress.jahia.com
-          audience: jahia-ci-egress
-          step-root: ${{ secrets.INFRAJAHIA_MTLS_STEP_ROOT }}
-          server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
-          canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
-
-      - name: Set up Claude Code and the cortex harness
-        id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
-        with:
-          claude_code_version: ${{ inputs.claude_code_version }}
-          anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
-          anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
-          cortex_ref: ${{ inputs.cortex_ref }}
-          cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-
-      # Stage update: the queue and the environment are behind, the agent is about to start.
-      # Same sticky header, so this rewrites the "waiting for a runner" comment in place.
-      - name: Update the status comment — review in progress
-        if: inputs.post_review
-        uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
-        with:
-          GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          header: ai-pr-review-status
-          number: ${{ github.event.pull_request.number }}
-          message: |
-            🤖 Review in progress — follow the [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}); this comment will be replaced by the review.
-
-      - name: Review the pull request
-        id: review
-        uses: jahia/jahia-modules-action/ai-pr-review@v2
-        with:
-          pr_url: ${{ github.event.pull_request.html_url }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          cortex_path: ${{ steps.setup.outputs.cortex_path }}
-          model: ${{ inputs.model }}
-          post_review: ${{ inputs.post_review }}
-          debug: ${{ inputs.debug }}
-          # The action keeps the status comment above fresh while the agent works
-          # (elapsed, tool calls, last activity — no model call). The marker is how
-          # the sticky-comment action identifies its comment: its fixed prefix
-          # followed by the `header` used on every status step of this workflow.
-          status_comment_marker: ${{ inputs.post_review && '<!-- Sticky Pull Request Commentai-pr-review-status -->' || '' }}
-          # The action stops the agent a few minutes before this budget is up, so it still
-          # renders the trace and the transcript and the upload steps below still run with time
-          # to spare. Hitting timeout-minutes instead cancels the job mid-step and loses the
-          # whole session. The reserve is subtracted inside the action: GitHub Actions
-          # expressions have no arithmetic operators, so doing it here would not even parse.
-          job_timeout_minutes: ${{ contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && inputs.timeout_job_long || inputs.timeout_job }}
-
-      # outcome != 'skipped': no logs exist when an earlier step already failed
-      - name: Upload review logs to GitHub
-        if: always() && steps.review.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "github"
-          name: ai-pr-review-logs
-          path: ${{ runner.temp }}/pr-review-logs
-          retention-days: 2
-
-      - name: Upload review logs to Jahia servers
-        if: always() && steps.review.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "jahia"
-          name: ai-pr-review-logs
-          path: ${{ runner.temp }}/pr-review-logs
-          retention-days: 30
-          ssh-key: ${{ secrets.BASTION_SSH_PRIVATE_KEY_JAHIACI }}
-
-      - name: Delete the status comment — the review replaces it
-        if: success() && inputs.post_review
-        uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
-        with:
-          GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          header: ai-pr-review-status
-          number: ${{ github.event.pull_request.number }}
-          delete: true
-
-      # cancelled() too: a job timeout or a cancelled run is neither success() nor failure(),
-      # and without this branch the "on it" comment stays on the PR forever.
+      # review: the sticky status comment must not promise a review forever.
       - name: Replace the status comment with a failure note
-        if: (failure() || cancelled()) && inputs.post_review
+        if: >-
+          ${{ (failure() || cancelled())
+          && needs.gate.outputs.trigger == 'review'
+          && steps.dispatch.outputs.refused != 'true'
+          && steps.dispatch.outputs.dispatched != 'true' }}
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         with:
           GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           header: ai-pr-review-status
           number: ${{ github.event.pull_request.number }}
           message: |
-            ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the request stays pending. Re-request a review from this account to retry; the run's `ai-pr-review-logs` artifact has the detail.
+            ⚠️ The [triage run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could start — the request stays pending. Re-request a review from this account to retry.
 
-  # Inline fallback of a summary: the same four-case condition, on guard-summary.
-  tldr:
-    name: Summarize the thread with Claude Code
-    needs: [guard-summary, triage]
-    if: >-
-      ${{ always()
-      && needs.guard-summary.result == 'success'
-      && needs.guard-summary.outputs.eligible == 'true'
-      && needs.triage.outputs.dispatched != 'true'
-      && needs.triage.outputs.refused != 'true' }}
-    runs-on: ${{ inputs.instance_type }}
-    timeout-minutes: ${{ inputs.timeout_job }}
-    # One TL;DR at a time per thread: a label re-applied while one is in flight waits, and the
-    # guard then sees the comment the first run posted.
-    concurrency:
-      group: ai-tldr-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number }}
-      cancel-in-progress: false
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - name: Open the mTLS tunnel to internal Jahia services
-        uses: jahia/jahia-modules-action/mtls-tunnel@v2
-        with:
-          hosts: ${{ inputs.tunnel_hosts }}
-          ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
-          bastion: ${{ vars.INFRAJAHIA_MTLS_BASTION }}
-          server-name: ci-egress.jahia.com
-          audience: jahia-ci-egress
-          step-root: ${{ secrets.INFRAJAHIA_MTLS_STEP_ROOT }}
-          server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
-          canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
-
-      - name: Set up Claude Code and the cortex harness
-        id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
-        with:
-          claude_code_version: ${{ inputs.claude_code_version }}
-          anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
-          anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_TLDR }}
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
-          cortex_ref: ${{ inputs.cortex_ref }}
-          cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-
-      - name: Summarize the issue or pull request
-        id: tldr
-        uses: jahia/jahia-modules-action/ai-tldr@v2
-        with:
-          target_url: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
-          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          cortex_path: ${{ steps.setup.outputs.cortex_path }}
-          model: ${{ inputs.model }}
-          label: ${{ inputs.label }}
-          post_comment: ${{ inputs.post_comment }}
-          debug: ${{ inputs.debug }}
-
-      # outcome != 'skipped': no logs exist when an earlier step already failed
-      - name: Upload TL;DR logs to GitHub
-        if: always() && steps.tldr.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "github"
-          name: ai-tldr-logs
-          path: ${{ runner.temp }}/tldr-logs
-          retention-days: 1
-
-      - name: Upload TL;DR logs to Jahia servers
-        if: always() && steps.tldr.outcome != 'skipped'
-        uses: jahia/jahia-modules-action/upload-artifact@v2
-        with:
-          destination: "jahia"
-          name: ai-tldr-logs
-          path: ${{ runner.temp }}/tldr-logs
-          retention-days: 7
-          ssh-key: ${{ secrets.BASTION_SSH_PRIVATE_KEY_JAHIACI }}
-
-      # The label is the retry handle: a failed run leaves it on, and a human sees why here.
-      - name: Report a failed TL;DR on the thread
-        if: failure() && inputs.post_comment
+      # summary: the label is the retry handle — a failed run leaves it on, and a human sees
+      # why here.
+      - name: Report the failed TL;DR on the thread
+        if: >-
+          ${{ (failure() || cancelled())
+          && needs.gate.outputs.trigger == 'summary'
+          && steps.dispatch.outputs.refused != 'true'
+          && steps.dispatch.outputs.dispatched != 'true' }}
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
@@ -790,5 +470,5 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: Number(process.env.NUMBER),
-              body: `⚠️ The [TL;DR run](${process.env.RUN_URL}) failed before posting a summary. I left the \`${process.env.LABEL}\` label on — re-run the job, or remove and re-apply the label, to retry.`,
+              body: `⚠️ The [triage run](${process.env.RUN_URL}) failed before a summary could start. I left the \`${process.env.LABEL}\` label on — remove and re-apply it to retry.`,
             })

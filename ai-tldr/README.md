@@ -65,8 +65,9 @@ tunnel step.
 ## Inputs
 
 Wired by [`reusable-ai-request.yml`](../.github/workflows/reusable-ai-request.yml), the workflow
-shared by every AI trigger, whose `route` job maps the 🤖 TL;DR label to the `summary` path; see
-that file for the caller-facing inputs (`lookback`, `post_comment`, `instance_type`, …).
+shared by every AI trigger, whose `gate` job maps the 🤖 TL;DR label to the `summary` path; see
+that file for the caller-facing inputs (`label`, `lookback`, …). `post_comment` below is an input
+of this action, passed by the execution workflow that runs the dispatched session.
 
 `model` (default `sonnet`) is the Claude Code `--model` value — an `opus`/`sonnet`/`haiku` alias
 the gateway maps, or a model name it serves verbatim. See

@@ -490,6 +490,6 @@ plus the mTLS bastion surface
 
 Tuning inputs on `reusable-ai-request.yml` (all optional — `delivery-ai-request.yml`
 calls it with the defaults): `reviewer` (default `jahia-ai`), `reviewer_team` (default
-`engineering-ai`), `post_review` (default `true`;
-`false` = review mode), `model` (default `opus`), `instance_type`, `timeout_job`, `timeout_job_long`,
-`cortex_ref`, `claude_code_version`, `tunnel_hosts`.
+`engineering-ai`), `model` (default `opus`), `timeout_job`, `timeout_job_long`,
+`cortex_ref`, `claude_code_version`, `tunnel_hosts`. Review mode (`post_review: false`)
+is an input of this action, not of that workflow.

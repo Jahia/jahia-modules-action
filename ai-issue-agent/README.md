@@ -122,7 +122,7 @@ token the `add-to-project` jobs already use, not the agent account's issue token
 
 The triage that builds a payload can also refuse a request that directs harm, such as the
 exposure of a secret: the `triage-dispatch` action then outputs `refused` instead of dispatching,
-the caller runs no inline session either, and its workflow posts the `refusal_reason` on the
+nothing runs, and the triage's own aftermath posts the `refusal_reason` on the
 thread. The screen lives in the `jahia-ai-triage` skill of cortex.
 
 `.github/workflows/reusable-ai-agent-execution.yml` runs one session detached from the guard.
@@ -196,16 +196,17 @@ still runs, so the guard of the dispatching path must be given the timeout it di
 `plan` job refuses a pull request whose head lives in a fork, as the guard does, and the guard
 stays the owner of every other eligibility rule.
 
-## Triage and dispatch (opt-in)
+## Triage and dispatch
 
-A repository that sets the variable `AI_AGENT_DISPATCH` to `true` runs a mention through a short
-triage, and not straight through the inline agent. Without the variable nothing changes: the
-`triage` job is skipped, and the `agent` job runs as it always did.
+Every admitted request runs through the triage: the `gate` job of `reusable-ai-request.yml`
+decides WHETHER a session is owed, and the `triage` job decides HOW it runs and dispatches it.
+That workflow runs no agent session itself — the session machinery lives in the execution
+workflow alone.
 
 ```text
-guard (check-request) ──► triage job on ai-triage ──► dispatched session (delivery-ai-agent.yml)
-                              │
-                              └─ cannot dispatch ──► inline agent job, on today's parameters
+gate (check steps) ──► triage job on ai-triage ──► dispatched session (delivery-ai-agent.yml)
+                           │
+                           └─ cannot dispatch ──► the run fails; the thread hears, the retry handle stays
 ```
 
 The `triage` job runs on the warm `ai-triage` runner, with the two model round trips of
@@ -233,14 +234,15 @@ guard, so the `finalize` of the dispatched run closes that entry and releases th
 timeout never passes `timeout_job`, because the stale-lock rule reclaims a lock after that time
 plus a margin, and it must not do so while the dispatched session still runs.
 
-A triage that goes wrong never costs a session, because each failure lands on today's behaviour:
+An LLM triage that goes wrong still costs no session, because the action falls back to a plain
+dispatch; only a failure of the dispatch mechanism itself fails the request:
 
 | Case | What runs |
 |---|---|
 | The triage declines, passes its budget, fails or answers an invalid decision | The dispatch, on the default parameters (`self-hosted`, `timeout_job`, the `model` input) and the request verbatim |
 | The decision fails the validation of the execution workflow | The same default dispatch |
-| The dispatch itself fails, or the execution workflow is absent from the repository | The inline `agent` job, on today's parameters |
-| The `triage` job fails or never starts | The inline `agent` job, which waits for it and then runs |
+| The dispatch itself fails, or the execution workflow is absent from the repository | Nothing: the run fails, the failure aftermath posts on the thread, and the retry handle stays — a fresh mention, the pending review request, the TL;DR label |
+| The `triage` job fails or never starts | The same: no session, a loud failure, a manual retry |
 
 The output `dispatched` of the action says which case happened, and the job summary logs the
 decision, the plan and the seconds the triage took, which is the dispatch log of each run. The
@@ -361,9 +363,9 @@ environment never holds the passphrase. Any program that the session runs can st
 `jahia-ai` until the job ends. The key therefore belongs to `jahia-ai` alone, and never to
 `jahia-ci`.
 
-Per-profile model and runner defaults are not wired: `model` and `instance_type` are
-workflow inputs a consumer can already tune, and profile-based tuning is a rollout
-(Phase 7) knob, not a dispatch-time decision — the profile is picked after the runner
+Per-profile model and runner defaults are not wired: `model` is a workflow input a consumer
+can already tune and the runner is the triage's decision, while profile-based tuning is a
+rollout (Phase 7) knob, not a dispatch-time decision — the profile is picked after the runner
 exists.
 
 ## Credentials in the output of a tool

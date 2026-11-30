@@ -207,10 +207,10 @@ jobs:
           session_started_epoch: ${{ steps.session.outputs.started_epoch }}
           outcome: ${{ job.status }}
 
-  # An AI review dispatched by the triage of reusable-ai-request.yml. The steps mirror its
-  # inline review job: only the runner, the timeout and the model come from the payload, and the
-  # review logic stays in the ai-pr-review action. No finalize: a review holds no lock and no
-  # ledger. The guard of the caller posted the sticky status comment this job updates.
+  # An AI review dispatched by the triage of reusable-ai-request.yml. Only the runner, the
+  # timeout and the model come from the payload, and the review logic stays in the
+  # ai-pr-review action. No finalize: a review holds no lock and no ledger. The gate of the
+  # caller posted the sticky status comment this job updates.
   review:
     name: Review the PR with Claude Code
     needs: plan
@@ -319,9 +319,9 @@ jobs:
           message: |
             ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the request stays pending. Re-request a review from this account to retry; the run's `ai-pr-review-logs` artifact has the detail.
 
-  # A TL;DR dispatched by the triage of reusable-ai-request.yml. The steps mirror its inline tldr
-  # job: the summary logic stays in the ai-tldr action, which also removes the label. No finalize:
-  # a TL;DR holds no lock and no ledger.
+  # A TL;DR dispatched by the triage of reusable-ai-request.yml. The summary logic stays in
+  # the ai-tldr action, which also removes the label. No finalize: a TL;DR holds no lock and
+  # no ledger.
   tldr:
     name: Summarize the thread with Claude Code
     needs: plan
