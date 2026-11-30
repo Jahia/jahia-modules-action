@@ -366,7 +366,10 @@ Each review adds a row to the trail `Review Logs` of the pull request, one comme
 of a developer and this action both edit, and each row names its reviewer. A runner keeps no trace
 between two runs, so the prep step reads the round of the run from that trail with
 `pr-review trail --next-round`. After the post, a step renders the row with `pr-review trail` and
-edits the comment. A run with no checkout records no round and adds no row.
+edits the comment. A run with no checkout records no round and adds no row. A run whose checkout
+directory is no repository of its own skips the trail too, and the prep step prints a warning. For
+such a directory, git gives `pr-review trail` the origin of an enclosing repository, such as the
+cortex checkout.
 
 ## Determinism & observability
 
