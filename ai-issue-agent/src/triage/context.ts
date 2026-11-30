@@ -121,6 +121,11 @@ export interface TriageContext {
   runners: ReturnType<typeof selectableRunners>
 }
 
+// An empty input is a caller that knows no budget, never a zero-second budget: Number('') is 0,
+// and a zero budget makes the tool reject every sized decision as over it.
+export const parseRemainingSeconds = (input: string): number =>
+  input === '' ? Number.NaN : Number(input)
+
 // A mention sends no trigger field, so its context stays the one a cortex without the field accepts.
 export const buildContext = (
   parsed: ParsedEvent,

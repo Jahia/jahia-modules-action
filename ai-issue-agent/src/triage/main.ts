@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as core from '@actions/core'
 import * as github from '@actions/github'
-import { buildContext, readEvent } from './context'
+import { buildContext, parseRemainingSeconds, readEvent } from './context'
 import { dispatchWorkflow } from './dispatch'
 import type { DispatchPlan, Trigger } from './plan'
 import { planDispatch } from './plan'
@@ -65,7 +65,7 @@ const run = async (): Promise<void> => {
       throw new Error(`the thread is in ${parsed.origin.repo}, not in ${repository}`)
     }
 
-    const remainingSeconds = Number(core.getInput('remaining_seconds'))
+    const remainingSeconds = parseRemainingSeconds(core.getInput('remaining_seconds'))
     const directory = join(cortexPath, 'scratchpad', 'jahia-ai-triage')
     mkdirSync(directory, { recursive: true })
     const contextPath = join(directory, 'context.json')
