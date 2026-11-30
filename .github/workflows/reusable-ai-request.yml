@@ -47,11 +47,10 @@ jobs:
       (github.event.action == 'review_requested' && (github.event.requested_reviewer.login == 'jahia-ai' || github.event.requested_team.slug == 'engineering-ai')) }}
     runs-on: ubuntu-slim
     # One gate at a time per issue thread for a mention — the single-agent lock the mention
-    # check writes is that mutex's durable record between runs. The other triggers take a
-    # run-unique group, so two requests on two threads never queue on each other. The event,
-    # not the mapped trigger, picks the group: a job-level key cannot read a step output,
-    # and only an issue_comment event can be a mention (the `trigger` override is a test
-    # knob, exempt on purpose).
+    # check writes is that mutex's durable record between runs. A review takes a run-unique
+    # group, so two requests on two threads never queue on each other. The event, not the
+    # mapped trigger, picks the group: a job-level key cannot read a step output, and only
+    # an issue_comment event can be a mention.
     concurrency:
       group: ${{ github.event_name == 'issue_comment' && format('ai-issue-agent-guard-{0}', github.event.issue.number) || format('ai-request-gate-{0}', github.run_id) }}
       cancel-in-progress: false
