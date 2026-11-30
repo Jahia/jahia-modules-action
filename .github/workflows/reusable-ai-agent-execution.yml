@@ -21,7 +21,7 @@ on:
   workflow_call:
     inputs:
       payload:
-        description: "JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, remaining_seconds, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
+        description: "JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
         type: string
         required: true
       prompt:
@@ -54,7 +54,6 @@ jobs:
       origin_number: ${{ steps.parse.outputs.origin_number }}
       origin_target: ${{ steps.parse.outputs.origin_target }}
       session_index: ${{ steps.parse.outputs.session_index }}
-      remaining_seconds: ${{ steps.parse.outputs.remaining_seconds }}
       guard_run_id: ${{ steps.parse.outputs.guard_run_id }}
       cortex_ref: ${{ steps.parse.outputs.cortex_ref }}
       claude_code_version: ${{ steps.parse.outputs.claude_code_version }}
@@ -165,7 +164,6 @@ jobs:
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ needs.plan.outputs.model }}
           agent_login: ${{ inputs.agent_login }}
-          remaining_seconds: ${{ needs.plan.outputs.remaining_seconds }}
           session_index: ${{ needs.plan.outputs.session_index }}
           # The action stops the agent a few minutes before this budget is up, so the
           # artifact uploads below still run with time to spare.

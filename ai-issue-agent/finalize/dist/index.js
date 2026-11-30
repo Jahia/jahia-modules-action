@@ -29929,9 +29929,9 @@ function wrappy (fn, cb) {
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.closeSession = void 0;
-// Close this run's session entry and grow the ledger. The lock is released only when this
-// run holds it: after a stale-lock reclaim, another session's lock must survive us. A
-// session entry lost with the state (deleted comment) is reconstructed as already closed.
+// Close this run's session entry. The lock is released only when this run holds it: after
+// a stale-lock reclaim, another session's lock must survive us. A session entry lost with
+// the state (deleted comment) is reconstructed as already closed.
 const closeSession = ({ state, runId, runUrl, seconds, outcome, nowIso, }) => {
     const ownsLock = state.lock?.runId === runId;
     const hasEntry = state.sessions.some((entry) => entry.runId === runId && entry.endedAt === null);
@@ -29954,7 +29954,6 @@ const closeSession = ({ state, runId, runUrl, seconds, outcome, nowIso, }) => {
     return {
         ...state,
         sessions,
-        ledgerSeconds: state.ledgerSeconds + seconds,
         lock: ownsLock ? null : state.lock,
     };
 };
@@ -30008,8 +30007,8 @@ const findStatusComment_1 = __nccwpck_require__(3319);
 const parseStateBlock_1 = __nccwpck_require__(352);
 const renderStateBlock_1 = __nccwpck_require__(9779);
 const closeSession_1 = __nccwpck_require__(1540);
-// finalize entry point: releases the lock and writes the session's seconds into the
-// ledger. Best-effort by contract — it runs with `if: always()` and must never fail the
+// finalize entry point: releases the lock and closes the session's entry in the status
+// comment. Best-effort by contract — it runs with `if: always()` and must never fail the
 // job; a finalize lost to a hard cancel is healed by the guard's stale-lock rule.
 const run = async () => {
     const token = core.getInput('github_token', { required: true });
@@ -30035,10 +30034,7 @@ const run = async () => {
     }
     const base = state ?? {
         version: 1,
-        budgetSeconds: 7200,
-        ledgerSeconds: 0,
         firstRunAt: now.toISOString(),
-        budgetExhaustedNotedAt: null,
         lock: null,
         sessions: [],
     };
@@ -30060,7 +30056,7 @@ const run = async () => {
     else {
         await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body });
     }
-    core.info(`${key}: session finished (${outcome}) — ${String(seconds)}s; budget used ${String(next.ledgerSeconds)}s of ${String(next.budgetSeconds)}s`);
+    core.info(`${key}: session finished (${outcome}) — ${String(seconds)}s over ${String(next.sessions.length)} recorded session(s)`);
 };
 void run().catch((error) => {
     // Never fail the job: finalize is best-effort, and the stale-lock rule is the backstop.
@@ -30160,10 +30156,7 @@ const parseStateBlock = (body) => {
         if (typeof parsed !== 'object' || parsed === null)
             return null;
         const candidate = parsed;
-        if (candidate.version !== 1 ||
-            typeof candidate.budgetSeconds !== 'number' ||
-            typeof candidate.ledgerSeconds !== 'number' ||
-            !Array.isArray(candidate.sessions)) {
+        if (candidate.version !== 1 || !Array.isArray(candidate.sessions)) {
             return null;
         }
         return candidate;
@@ -30224,11 +30217,7 @@ const renderStateBlock = (state) => {
     if (rows.length > 0) {
         lines.push('', '| Session | Trigger | Started (UTC) | Duration | Outcome |', '|---|---|---|---|---|', ...rows);
     }
-    lines.push('', `**Budget used**: ${(0, formatDuration_1.formatDuration)(state.ledgerSeconds)} of ${(0, formatDuration_1.formatDuration)(state.budgetSeconds)} (cumulative, across all sessions)`);
-    if (state.budgetExhaustedNotedAt !== null) {
-        lines.push('', '⛔ The agent budget for this issue is exhausted — no further sessions will start.');
-    }
-    lines.push('', `_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date. The ${(0, formatDuration_1.formatDuration)(state.budgetSeconds)} budget is set in the action configuration and can be changed._`);
+    lines.push('', '_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date._');
     return lines.join('\n');
 };
 exports.renderStateBlock = renderStateBlock;

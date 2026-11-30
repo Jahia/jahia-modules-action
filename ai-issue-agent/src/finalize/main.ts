@@ -6,8 +6,8 @@ import { renderStateBlock } from '../state/renderStateBlock'
 import type { AgentState, SessionOutcome } from '../state/types'
 import { closeSession } from './closeSession'
 
-// finalize entry point: releases the lock and writes the session's seconds into the
-// ledger. Best-effort by contract — it runs with `if: always()` and must never fail the
+// finalize entry point: releases the lock and closes the session's entry in the status
+// comment. Best-effort by contract — it runs with `if: always()` and must never fail the
 // job; a finalize lost to a hard cancel is healed by the guard's stale-lock rule.
 const run = async (): Promise<void> => {
   const token = core.getInput('github_token', { required: true })
@@ -40,10 +40,7 @@ const run = async (): Promise<void> => {
   }
   const base: AgentState = state ?? {
     version: 1,
-    budgetSeconds: 7200,
-    ledgerSeconds: 0,
     firstRunAt: now.toISOString(),
-    budgetExhaustedNotedAt: null,
     lock: null,
     sessions: [],
   }
@@ -67,7 +64,7 @@ const run = async (): Promise<void> => {
     await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body })
   }
   core.info(
-    `${key}: session finished (${outcome}) — ${String(seconds)}s; budget used ${String(next.ledgerSeconds)}s of ${String(next.budgetSeconds)}s`,
+    `${key}: session finished (${outcome}) — ${String(seconds)}s over ${String(next.sessions.length)} recorded session(s)`,
   )
 }
 

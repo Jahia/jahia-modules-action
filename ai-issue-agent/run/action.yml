@@ -43,9 +43,6 @@ inputs:
     description: 'Passphrase of the GPG key in gpg_key: the AI_AGENT_GPG_KEY_PASSPHRASE organization secret. Only the signing step reads it. That step unlocks the key in gpg-agent for the whole job, so the environment of the agent session never holds the passphrase.'
     required: false
     default: ''
-  remaining_seconds:
-    description: 'Seconds left in the issue''s cumulative agent budget (the guard''s remaining_seconds output). The session budget is the smaller of this and the job-timeout-derived budget.'
-    required: true
   session_index:
     description: '1-based index of this session on the issue (the guard''s session_index output), rendered into the prompt'
     required: false
@@ -184,7 +181,6 @@ runs:
         AGENT_LABEL: ${{ steps.prep.outputs.agent_label }}
         AGENT_LOGIN: ${{ inputs.agent_login }}
         SESSION_INDEX: ${{ inputs.session_index }}
-        REMAINING_SECONDS: ${{ inputs.remaining_seconds }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
         DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}
@@ -228,8 +224,6 @@ runs:
             isPullRequest,
           })
           core.info(`Pre-fetched ${fetched} context files (${failed} failed) for ${owner}/${repo}#${number}`)
-          const remaining = Number(process.env.REMAINING_SECONDS) || 0
-          const budget = `${Math.floor(remaining / 3600)}h ${String(Math.floor((remaining % 3600) / 60)).padStart(2, '0')}m`
           buildPrompt({
             templatePath: `${process.env.ACTION_PATH}/prompt.md`,
             outputPath: `${logDir}/session.prompt.md`,
@@ -245,7 +239,6 @@ runs:
               AGENT_LOGIN: process.env.AGENT_LOGIN,
               RUN_URL: process.env.RUN_URL,
               SESSION_INDEX: process.env.SESSION_INDEX,
-              REMAINING_BUDGET: budget,
             },
             literal: {
               REQUEST_NOTE: process.env.REQUEST
@@ -322,7 +315,6 @@ runs:
         CLAUDE_DEBUG: ${{ inputs.debug }}
         AGENT_MODEL: ${{ inputs.model }}
         JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
-        REMAINING_SECONDS: ${{ inputs.remaining_seconds }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         ISSUE_KEY: ${{ steps.context.outputs.issue_key }}
         NODE_BIN: ${{ steps.context.outputs.node_bin }}
@@ -332,21 +324,15 @@ runs:
         ISSUE_AGENT_COMMENT_FOOTER: '<sub>${{ steps.prep.outputs.agent_label }} · [session run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})${{ steps.prep.outputs.artifacts_suffix }}</sub>'
       run: |
         export PATH="$HOME/.local/bin:$PATH"
-        # The agent gets a budget of its own: below the job timeout (reserve subtracted here —
-        # GitHub Actions expressions have no arithmetic operators), and never more than what
-        # is left of the issue's cumulative budget. Reaching it is a plain step failure we
-        # control: the artifact upload still runs. A job timeout instead cancels the job
-        # mid-step and nothing survives.
+        # The agent gets a wall clock of its own: below the job timeout (reserve subtracted
+        # here — GitHub Actions expressions have no arithmetic operators). Reaching it is a
+        # plain step failure we control: the artifact upload still runs. A job timeout instead
+        # cancels the job mid-step and nothing survives.
         RESERVE_MINUTES=5
         case "$JOB_TIMEOUT_MINUTES" in
           ''|*[!0-9]*|0) echo "::warning::job_timeout_minutes='$JOB_TIMEOUT_MINUTES' is not a positive integer, falling back to 65"; JOB_TIMEOUT_MINUTES=65 ;;
         esac
         TIMEOUT_MINUTES=$((JOB_TIMEOUT_MINUTES - RESERVE_MINUTES))
-        case "$REMAINING_SECONDS" in
-          ''|*[!0-9]*) echo "::warning::remaining_seconds='$REMAINING_SECONDS' is not a number — the job timeout alone bounds this session" ;;
-          *) REMAINING_MINUTES=$((REMAINING_SECONDS / 60))
-             [ "$REMAINING_MINUTES" -lt "$TIMEOUT_MINUTES" ] && TIMEOUT_MINUTES=$REMAINING_MINUTES ;;
-        esac
         # Floor of one minute: the failure is then ours (with logs) rather than a cancellation.
         [ "$TIMEOUT_MINUTES" -lt 1 ] && TIMEOUT_MINUTES=1
         echo "Session on $ISSUE_KEY — budget: ${TIMEOUT_MINUTES}m of wall clock, model: ${AGENT_MODEL:-CLI default}"
@@ -398,7 +384,7 @@ runs:
         # 124/137: `timeout` stopped the agent. The session was cut short — the finalize step
         # still bills it and releases the lock, and the artifact holds the partial stream.
         if [ "$EXIT_CODE" -eq 124 ] || [ "$EXIT_CODE" -eq 137 ]; then
-          echo "::error title=AI issue agent timed out::The agent was stopped after ${TIMEOUT_MINUTES}m. The partial session is in the run's ai-issue-agent-logs artifact (session.stream.jsonl). Raise timeout_job on the calling workflow if sessions legitimately need longer — the issue's cumulative budget still caps the total."
+          echo "::error title=AI issue agent timed out::The agent was stopped after ${TIMEOUT_MINUTES}m. The partial session is in the run's ai-issue-agent-logs artifact (session.stream.jsonl). Raise timeout_job on the calling workflow if sessions legitimately need longer."
           exit 1
         fi
         if [ "$EXIT_CODE" -ne 0 ]; then

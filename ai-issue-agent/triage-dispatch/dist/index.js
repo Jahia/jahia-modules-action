@@ -30041,7 +30041,6 @@ const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => 
         origin_number: String(number),
         origin_target: target,
         session_index: String(integer('session_index', 1, 10000, 1)),
-        remaining_seconds: String(integer('remaining_seconds', 0, 10 ** 7, timeout * 60)),
         guard_run_id: String(guardRunId),
         cortex_ref: text('cortex_ref', /^[A-Za-z0-9._/-]{1,100}$/, 'main'),
         claude_code_version: text('claude_code_version', /^[A-Za-z0-9._-]{1,30}$/, 'stable'),
@@ -30061,7 +30060,6 @@ const renderSummary = (outputs, promptLength) => {
         'model',
         'issue_url',
         'session_index',
-        'remaining_seconds',
         'guard_run_id',
         'cortex_ref',
         'skip_smoke_tests',
@@ -30137,7 +30135,7 @@ exports.selectableRunners = selectableRunners;
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.buildContext = exports.parseRemainingSeconds = exports.readEvent = void 0;
+exports.buildContext = exports.readEvent = void 0;
 const runners_1 = __nccwpck_require__(9348);
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value) => (typeof value === 'string' ? value : '');
@@ -30214,12 +30212,8 @@ exports.readEvent = readEvent;
 // long thread from being refused for its length.
 const MAX_BODY = 4000;
 const MAX_REQUEST = 2000;
-// An empty input is a caller that knows no budget, never a zero-second budget: Number('') is 0,
-// and a zero budget makes the tool reject every sized decision as over it.
-const parseRemainingSeconds = (input) => input === '' ? Number.NaN : Number(input);
-exports.parseRemainingSeconds = parseRemainingSeconds;
 // A mention sends no trigger field, so its context stays the one a cortex without the field accepts.
-const buildContext = (parsed, remainingSeconds, trigger = 'mention') => ({
+const buildContext = (parsed, trigger = 'mention') => ({
     ...(trigger === 'mention' ? {} : { trigger }),
     runners: (0, runners_1.selectableRunners)(),
     origin: parsed.origin,
@@ -30227,9 +30221,6 @@ const buildContext = (parsed, remainingSeconds, trigger = 'mention') => ({
     labels: parsed.labels,
     body: parsed.body.slice(0, MAX_BODY),
     request: parsed.request.slice(0, MAX_REQUEST),
-    ...(Number.isFinite(remainingSeconds) && remainingSeconds >= 0
-        ? { remaining_budget_seconds: Math.floor(remainingSeconds) }
-        : {}),
 });
 exports.buildContext = buildContext;
 
@@ -30373,11 +30364,10 @@ const run = async () => {
         if (parsed.origin.repo.toLowerCase() !== repository.toLowerCase()) {
             throw new Error(`the thread is in ${parsed.origin.repo}, not in ${repository}`);
         }
-        const remainingSeconds = (0, context_1.parseRemainingSeconds)(core.getInput('remaining_seconds'));
         const directory = (0, node_path_1.join)(cortexPath, 'scratchpad', 'jahia-ai-triage');
         (0, node_fs_1.mkdirSync)(directory, { recursive: true });
         const contextPath = (0, node_path_1.join)(directory, 'context.json');
-        (0, node_fs_1.writeFileSync)(contextPath, JSON.stringify((0, context_1.buildContext)(parsed, remainingSeconds, trigger)));
+        (0, node_fs_1.writeFileSync)(contextPath, JSON.stringify((0, context_1.buildContext)(parsed, trigger)));
         const started = Date.now();
         const result = await (0, runDecide_1.runDecide)({
             command: (0, node_path_1.join)(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
@@ -30425,7 +30415,6 @@ const run = async () => {
             request: { author: parsed.author, body: parsed.request },
             guardRunId: Number(process.env.GITHUB_RUN_ID ?? '0'),
             sessionIndex: Number(core.getInput('session_index') || '1'),
-            remainingSeconds,
             timeoutJobMinutes,
             defaultModel: core.getInput('model') || 'opus',
             cortexRef: core.getInput('cortex_ref') || 'main',
@@ -30464,7 +30453,6 @@ const run = async () => {
                 reason: decision?.reason ?? 'none',
                 triage_seconds: String(triageSeconds),
                 session_index: String(plan.payload.session_index),
-                remaining_seconds: String(plan.payload.remaining_seconds),
             });
         }
         catch (error) {
@@ -30522,9 +30510,6 @@ const buildPayload = (input, parameters) => ({
         target: input.origin.kind,
     },
     session_index: input.sessionIndex,
-    remaining_seconds: Number.isFinite(input.remainingSeconds)
-        ? Math.max(0, Math.floor(input.remainingSeconds))
-        : input.timeoutJobMinutes * 60,
     guard_run_id: input.guardRunId,
     cortex_ref: input.cortexRef,
 });

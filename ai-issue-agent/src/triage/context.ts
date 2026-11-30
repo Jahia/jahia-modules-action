@@ -116,22 +116,12 @@ export interface TriageContext {
   labels: string[]
   body: string
   request: string
-  remaining_budget_seconds?: number
   // The flavours the triage may pick, with their capacity.
   runners: ReturnType<typeof selectableRunners>
 }
 
-// An empty input is a caller that knows no budget, never a zero-second budget: Number('') is 0,
-// and a zero budget makes the tool reject every sized decision as over it.
-export const parseRemainingSeconds = (input: string): number =>
-  input === '' ? Number.NaN : Number(input)
-
 // A mention sends no trigger field, so its context stays the one a cortex without the field accepts.
-export const buildContext = (
-  parsed: ParsedEvent,
-  remainingSeconds: number,
-  trigger: Trigger = 'mention',
-): TriageContext => ({
+export const buildContext = (parsed: ParsedEvent, trigger: Trigger = 'mention'): TriageContext => ({
   ...(trigger === 'mention' ? {} : { trigger }),
   runners: selectableRunners(),
   origin: parsed.origin,
@@ -139,7 +129,4 @@ export const buildContext = (
   labels: parsed.labels,
   body: parsed.body.slice(0, MAX_BODY),
   request: parsed.request.slice(0, MAX_REQUEST),
-  ...(Number.isFinite(remainingSeconds) && remainingSeconds >= 0
-    ? { remaining_budget_seconds: Math.floor(remainingSeconds) }
-    : {}),
 })

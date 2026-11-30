@@ -1,4 +1,4 @@
-# AI Issue Agent — guard, lock and budget ledger
+# AI Issue Agent — guard, lock and session log
 
 Mentioning the AI agent account (`jahia-ai` by default) in a fresh comment on an issue or a
 pull request — `@jahia-ai do something` — asks for an agent session on it; assigning the
@@ -27,15 +27,15 @@ Cortex harness.
   run action signs each commit of the session with this key, and GitHub then marks the commit
   verified. Without these secrets, the commits carry no signature, and a branch with
   `required_signatures` refuses to merge them.
-- Events: consumers already forward every `issues` and `issue_comment` event to
-  `reusable-delivery-issue-chores.yml` (the caller workflow is synced org-wide); the
-  dispatch job there filters cheaply, and this guard re-checks authoritatively.
+- Events: consumers forward every `issue_comment` event to `reusable-ai-request.yml`
+  through the synced `delivery-ai-request.yml`; its gate filters cheaply, and this guard
+  re-checks authoritatively.
 
 ## On a pull request
 
 GitHub raises the same `issue_comment` event for a comment on a pull request, and the issues
 API serves a pull request by its number, so a session on a pull request runs the same guard,
-lock, ledger, status comment and finalize as one on an issue. The differences:
+lock, status comment and finalize as one on an issue. The differences:
 
 - The guard admits a pull request only when its head branch lives in the same repository.
   A fork's head is code nobody in the organization vetted, which the session would check out
@@ -48,7 +48,7 @@ lock, ledger, status comment and finalize as one on an issue. The differences:
   request already has an author who owns it.
 
 The AI PR review is a separate duty: requesting `jahia-ai` as a reviewer still starts it,
-through `reusable-delivery-pr-chores.yml`.
+through the same `reusable-ai-request.yml`.
 
 ## The overall-status comment
 
@@ -61,7 +61,7 @@ short human-readable summary regenerated from the state on every write.
 ```markdown
 <!-- cortex-issue-agent-status -->
 <!-- cortex-issue-agent-state
-{"version":1,"budgetSeconds":7200,"ledgerSeconds":95,"firstRunAt":"2026-10-23T14:00:00.000Z","budgetExhaustedNotedAt":null,"lock":{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","lockedAt":"2026-10-23T14:00:00.000Z"},"sessions":[{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","trigger":"mentioned","startedAt":"2026-10-23T14:00:00.000Z","endedAt":null,"seconds":null,"outcome":null}]}
+{"version":1,"firstRunAt":"2026-10-23T14:00:00.000Z","lock":{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","lockedAt":"2026-10-23T14:00:00.000Z"},"sessions":[{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","trigger":"mentioned","startedAt":"2026-10-23T14:00:00.000Z","endedAt":null,"seconds":null,"outcome":null}]}
 -->
 
 🤖 **AI Issue Agent — overall status**
@@ -72,21 +72,20 @@ Session #1 in progress — [run](https://github.com/Jahia/sandbox/actions/runs/4
 |---|---|---|---|---|
 | [#1](https://github.com/Jahia/sandbox/actions/runs/42) | mentioned | 2026-10-23 14:00 | — | in progress |
 
-**Budget used**: 1m 35s of 2h 00m (cumulative, across all sessions)
-
-_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date. The 2h 00m budget is set in the action configuration and can be changed._
+_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date._
 ```
 
 Schema (`version: 1`):
 
 | Field | Meaning |
 | --- | --- |
-| `budgetSeconds` | The issue's total agent-runtime budget. Fixed on first touch; a later change of the action default never resurrects an exhausted issue. |
-| `ledgerSeconds` | Cumulative runtime across all sessions. Only ever grows. |
 | `firstRunAt` | ISO-8601 timestamp of the first session on this issue. |
-| `budgetExhaustedNotedAt` | Set when the one-time exhaustion note was written; later refusals stay silent. |
 | `lock` | `null` when free, else `{runId, runUrl, lockedAt}` of the session in flight. |
 | `sessions` | One entry per session: `{runId, runUrl, trigger, startedAt, endedAt, seconds, outcome}`. |
+
+A state block written before the agent-time budget was retired may also carry
+`budgetSeconds`, `ledgerSeconds` and `budgetExhaustedNotedAt`; they are ignored and
+preserved.
 
 ## Lock semantics
 
@@ -98,14 +97,12 @@ is older than the agent job's `timeout_job` plus a 10-minute margin belonged to 
 could not finalize (hard-cancelled job, dead runner): the next guard reclaims it with a
 log warning. Finalize releases only its own lock, never a foreign one.
 
-## Ledger semantics
+## Session durations
 
 A session's `seconds` run from the agent job's first step (which stamps the epoch) to the
-finalize step — runner queue time never bills the budget, environment setup does. This is
-the provisional definition; refine deliberately when the agent job stops being a stub.
-When `ledgerSeconds >= budgetSeconds`, the guard refuses every further session, notes it
-once in the visible summary, and stays silent from then on. There is no reset mechanism:
-raising the budget is a deliberate config change, not a runtime feature.
+finalize step — runner queue time never counts, environment setup does. The durations are a
+record in the session table, nothing more: no cumulative cap follows from them. What bounds
+a session is the timeout the triage gives it.
 
 ## Board hygiene
 
@@ -134,7 +131,7 @@ The job of the payload's `trigger` then runs on the labels of the runner flavour
 timeout that the payload names, because `runs-on` and `timeout-minutes` cannot be computed from a
 JSON string inside the job that uses them. A `mention` runs the `agent` job, a `review` runs the
 `ai-pr-review` action, each with the steps of its former
-inline job; only the `agent` job finalizes a lock and a ledger.
+inline job; only the `agent` job finalizes a lock.
 
 ### Runner flavours
 
@@ -164,7 +161,6 @@ The payload, version 1. Only `origin` is required.
 | `origin.number` | integer | none | Issue or pull request number. |
 | `origin.target` | `issue` or `pull_request` | `issue` | What the number names. |
 | `session_index` | integer | `1` | Index of the session on the thread, shown in the prompt. |
-| `remaining_seconds` | integer | `timeout_minutes` times 60 | What remains of the cumulative budget. It caps the session. |
 | `guard_run_id` | integer | the running run | The run that took the lock and opened the session entry. Finalize closes that entry and releases that lock. |
 | `cortex_ref` | string | `main` | Git ref of the cortex harness. |
 | `claude_code_version` | string | `stable` | Claude Code version. |
@@ -180,13 +176,11 @@ The payload, version 1. Only `origin` is required.
   "model": "sonnet",
   "origin": { "repository": "Jahia/sandbox", "number": 12, "target": "issue" },
   "session_index": 1,
-  "remaining_seconds": 7200,
   "guard_run_id": 1234567890
 }
 ```
 
-The workflow does not take the lock and does not check the budget: the guard does, before the
-dispatch. Without `guard_run_id`, finalize closes a session entry of its own run and leaves a lock
+The workflow does not take the lock: the guard does, before the dispatch. Without `guard_run_id`, finalize closes a session entry of its own run and leaves a lock
 of the guard in place, which the stale-lock rule reclaims. A payload that fails validation stops
 at the `plan` job, before any agent starts, and also leaves the lock to that rule.
 
@@ -265,13 +259,13 @@ running session polls for such comments between steps and once more before closi
 on each, reads the **entire comment** and does what it asks — redirect the work, take in new
 input, or stop. There is no reserved keyword or comment format: a stop request in any phrasing
 ends the session cleanly, with the closing task comment stating what was done and what
-remains, and the logs artifact holding what the session collected. The ledger bills a stopped
-session like any other.
+remains, and the logs artifact holding what the session collected. A stopped session is
+recorded in the session table like any other.
 
 A mid-run mention also reaches the guard, which finds the lock held and silently prevents a
 second session — so the comment steers the running session and never starts, nor later
-retriggers, another one. A session that never polls is bounded by its own budget and the job
-timeout; those are the backstops, not a runner-side kill.
+retriggers, another one. A session that never polls is bounded by its own wall clock and the
+job timeout; those are the backstops, not a runner-side kill.
 
 ## Profiles and the write path
 

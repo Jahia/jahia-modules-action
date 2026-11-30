@@ -24,7 +24,6 @@ const input = (overrides: Partial<PlanInput> = {}): PlanInput => ({
   request: { author: 'someone', body: '@jahia-ai please look at the runner' },
   guardRunId: 123456,
   sessionIndex: 2,
-  remainingSeconds: 5400,
   timeoutJobMinutes: 65,
   defaultModel: 'opus',
   cortexRef: 'main',
@@ -46,7 +45,6 @@ describe('planDispatch, a decision', () => {
       model: 'sonnet',
       origin: { repository: 'Jahia/sandbox', number: 721, target: 'issue' },
       session_index: 2,
-      remaining_seconds: 5400,
       guard_run_id: 123456,
       cortex_ref: 'main',
     })
@@ -93,16 +91,6 @@ describe('planDispatch, a decision', () => {
 
   it('never goes under the floor of the execution workflow', () => {
     expect(planDispatch(input({ timeoutJobMinutes: 3 })).payload.timeout_minutes).toBe(6)
-  })
-
-  it('states the whole remaining budget, rounded down', () => {
-    expect(planDispatch(input({ remainingSeconds: 1234.9 })).payload.remaining_seconds).toBe(1234)
-  })
-
-  it('falls back on the timeout of the guard when the remaining budget is unknown', () => {
-    expect(planDispatch(input({ remainingSeconds: Number.NaN })).payload.remaining_seconds).toBe(
-      65 * 60,
-    )
   })
 
   it('writes the persona as a hint, then the brief, then the request verbatim', () => {

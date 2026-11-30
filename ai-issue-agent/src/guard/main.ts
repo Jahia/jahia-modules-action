@@ -23,7 +23,6 @@ const run = async (): Promise<void> => {
   const repository = core.getInput('repository') || (process.env.GITHUB_REPOSITORY ?? '')
   const issueNumber = Number(core.getInput('issue_number', { required: true }))
   const agentLogin = core.getInput('agent_login') || 'jahia-ai'
-  const budgetSeconds = Number(core.getInput('budget_seconds') || '7200')
   const timeoutJobMinutes = Number(core.getInput('timeout_job') || '30')
   const [owner = '', repo = ''] = repository.split('/')
   const key = `${repository}#${String(issueNumber)}`
@@ -79,31 +78,9 @@ const run = async (): Promise<void> => {
     core.warning(`${key}: reclaiming a stale lock held by ${state.lock.runUrl}`)
   }
 
-  if (state && comment && state.ledgerSeconds >= state.budgetSeconds) {
-    core.setOutput('eligible', 'false')
-    core.notice(
-      `${key}: refusing — the issue's agent budget is exhausted (${String(state.ledgerSeconds)}s of ${String(state.budgetSeconds)}s)`,
-    )
-    // == null: a pre-existing state block may simply lack the field (undefined at runtime)
-    if (state.budgetExhaustedNotedAt == null) {
-      // Note the exhaustion in the visible summary exactly once; later refusals stay silent.
-      const noted: AgentState = { ...state, lock: null, budgetExhaustedNotedAt: now.toISOString() }
-      await octokit.rest.issues.updateComment({
-        owner,
-        repo,
-        comment_id: comment.id,
-        body: renderStateBlock(noted),
-      })
-    }
-    return
-  }
-
   const base: AgentState = state ?? {
     version: 1,
-    budgetSeconds,
-    ledgerSeconds: 0,
     firstRunAt: now.toISOString(),
-    budgetExhaustedNotedAt: null,
     lock: null,
     sessions: [],
   }
@@ -195,15 +172,13 @@ const run = async (): Promise<void> => {
     }
   }
 
-  const remaining = next.budgetSeconds - next.ledgerSeconds
   core.setOutput('eligible', 'true')
-  core.setOutput('remaining_seconds', String(remaining))
   core.setOutput('session_index', String(next.sessions.length))
   core.setOutput('trigger', evaluation.trigger)
   core.setOutput('target', evaluation.target ?? 'issue')
   core.setOutput('comment_id', String(commentId))
   core.info(
-    `${key}: session #${String(next.sessions.length)} is owed (trigger: ${evaluation.trigger}, remaining budget: ${String(remaining)}s)`,
+    `${key}: session #${String(next.sessions.length)} is owed (trigger: ${evaluation.trigger})`,
   )
 }
 
