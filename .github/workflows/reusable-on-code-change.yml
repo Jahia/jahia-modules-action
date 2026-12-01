@@ -135,7 +135,8 @@ jobs:
                 nexus_password: ${{ secrets.NEXUS_PASSWORD }}
 
     static-analysis:
-      runs-on: ${{ inputs.static_analysis_instance_type }}
+      # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the default flavour.
+      runs-on: ${{ inputs.static_analysis_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.static_analysis_instance_type }}
       steps:
         - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
           with:
@@ -146,7 +147,7 @@ jobs:
             auditci_level: ${{ inputs.static_analysis_auditci_level }}
     
     build:
-        runs-on: ${{ inputs.build_instance_type }}
+        runs-on: ${{ inputs.build_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.build_instance_type }}
         env:
             NEXUS_INTERNAL_URL: ${{ secrets.NEXUS_INTERNAL_URL }}
         container:
@@ -165,7 +166,7 @@ jobs:
                 nexus_password: ${{ secrets.NEXUS_PASSWORD }}
 
     sonar-analysis:
-        runs-on: ${{ inputs.sonar_analysis_instance_type }}
+        runs-on: ${{ inputs.sonar_analysis_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.sonar_analysis_instance_type }}
         needs: build
         container:
             image: ${{ inputs.sonar_analysis_container_image }}

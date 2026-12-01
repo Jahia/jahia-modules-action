@@ -41,7 +41,7 @@ jobs:
   # obtained differently (the runner user may already be root, or sudo may be absent).
   # This job should PASS
   single-host-self-hosted:
-    runs-on: self-hosted
+    runs-on: [self-hosted, default]
     permissions:
       id-token: write
       contents: read

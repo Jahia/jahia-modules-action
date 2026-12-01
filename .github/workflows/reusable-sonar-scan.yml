@@ -45,7 +45,7 @@ on:
 jobs:
   sonar-analysis:
     name: Sonar Analysis
-    runs-on: self-hosted
+    runs-on: [self-hosted, default]
     outputs:
       status: ${{ steps.status.outputs.status }}
     env:
