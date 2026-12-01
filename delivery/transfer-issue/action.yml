@@ -1,0 +1,33 @@
+name: Transfer issue
+description: >
+  Transfers the issue of the event to another repository of the same organization when the label
+  of the event matches the router. Can create a stub issue in the source repository and apply a
+  label on the transferred issue.
+author: Jahia
+inputs:
+  token:
+    description: A GitHub token that can write issues in the source and destination repositories
+    required: true
+  router:
+    description: 'The route, written "LABEL:REPOSITORY": transfer to REPOSITORY when the label of the event is LABEL'
+    required: true
+  create_stub:
+    description: Create a closed, locked stub issue in the source repository that links to the transferred issue
+    required: false
+    default: 'false'
+  apply_label:
+    description: 'A label to apply on the transferred issue, written "LABEL" or "LABEL:HEXCOLOR". Keep "false" to apply none.'
+    required: false
+    default: 'false'
+outputs:
+  destination_repo:
+    description: The name of the destination repository
+  new_issue_number:
+    description: The number of the transferred issue
+  new_issue_url:
+    description: The URL of the transferred issue
+  stub_issue_number:
+    description: The number of the stub issue, when create_stub is true
+runs:
+  using: node20
+  main: dist/index.js

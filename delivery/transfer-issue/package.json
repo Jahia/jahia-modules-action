@@ -1,0 +1,26 @@
+{
+  "name": "transfer-issue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Transfer an issue to another repository of the organization when a label matches",
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest",
+    "package": "ncc build src/index.ts --source-map --license licenses.txt",
+    "all": "npm run build && npm test && npm run package"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@actions/core": "^1.11.1",
+    "@actions/github": "^6.0.1"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^20.19.0",
+    "@vercel/ncc": "^0.38.4",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "typescript": "^5.7.3"
+  }
+}
