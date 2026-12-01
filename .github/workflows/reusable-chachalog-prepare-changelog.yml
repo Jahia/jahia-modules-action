@@ -28,6 +28,13 @@ jobs:
       - uses: jahia/jahia-modules-action/chachalog-default-config@v2
         if: ${{ steps.wl.outputs.whitelisted != 'true' }}
 
+      # The slim runners ship no Node, so npx is absent until this step.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: ${{ steps.wl.outputs.whitelisted != 'true' }}
+        with:
+          node-version: 24
+          package-manager-cache: false
+
       - run: npx chachalog@^0.5 prepare-next-release
         if: ${{ steps.wl.outputs.whitelisted != 'true' }}
         env:
