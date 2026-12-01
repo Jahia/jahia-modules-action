@@ -122,7 +122,7 @@ on:
 jobs:
     update-signature:
         name: Update module signature
-        runs-on: [self-hosted, small]
+        runs-on: [self-hosted, slim]
         if: ${{ inputs.update_signature_execute }}
         steps:
             - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2

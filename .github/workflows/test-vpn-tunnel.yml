@@ -1,4 +1,4 @@
-# A Workflow to test the VPN tunnel on the small and default self-hosted pools.
+# A Workflow to test the VPN tunnel on the slim and default self-hosted pools.
 # See 
 name: Test VPN tunnel
 
@@ -9,17 +9,17 @@ jobs:
   # Establish a VPN but tries to connect to a public URL
   # This workflow should PASS
   direct-ul-good-url:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:
           config-base64: ${{ secrets.JC_WIREGUARD_VPN }}
           canary-url: https://www.github.com
   
-  # Establish a VPN on the small pool and tries to connect to an invalid URL
+  # Establish a VPN on the slim pool and tries to connect to an invalid URL
   # This workflow should FAIL
   vpn-ul-wrong-url:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:
@@ -29,7 +29,7 @@ jobs:
   # Establish a VPN and tries to connect to an valid URL
   # This workflow should PASS
   vpn-ul-good-url:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:

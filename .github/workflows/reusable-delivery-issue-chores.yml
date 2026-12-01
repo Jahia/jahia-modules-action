@@ -181,7 +181,7 @@ jobs:
 
   transfer:
     name: Transfer
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     needs: [projects-label, epic-creation, bug-triage, projects-milestone]
     if: always() && github.event.sender.login != 'jahia-ci'
     steps:
