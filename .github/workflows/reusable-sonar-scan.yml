@@ -101,7 +101,7 @@ jobs:
   # - report on success and don't send a notification
   # - report on failure and send a notification
   notification:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, small]
     needs: [sonar-analysis]
     if: always()
     steps:

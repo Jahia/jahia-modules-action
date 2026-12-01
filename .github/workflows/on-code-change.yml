@@ -9,7 +9,7 @@ on:
 jobs:
   check-signal-patch:
     name: Integration Tests - Verify signal patch in dist
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
 

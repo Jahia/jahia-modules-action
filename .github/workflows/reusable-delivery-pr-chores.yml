@@ -14,7 +14,7 @@ permissions:
 jobs:
   lint-pr-title:
     name: Lint PR Title
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     # It does not make sense to run that workflow when a PR is closed
     if: ${{ github.event.action != 'closed' }}
     steps:
@@ -67,7 +67,7 @@ jobs:
 
   # Add a comment with documentation guidelines when docs/ folder is modified
   docs-comment:
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     name: Post documentation guidelines
     if: ${{ github.event.action != 'closed' }}
     steps:
@@ -111,7 +111,7 @@ jobs:
   # When closing the PR, label it based on conventional commits
   # https://github.com/marketplace/actions/conventionnal-commit-pr-labeler
   label-release:
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     name: Apply label base on conventional commit
     if: ${{ github.event.action == 'closed' }}
     steps:
@@ -121,7 +121,7 @@ jobs:
 
   changelog:
     name: Changelog
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     steps:
       - uses: jahia/jahia-modules-action/delivery/check-changelog@v2
 
@@ -129,7 +129,7 @@ jobs:
   # arrive, because a skipped run on a later event would stand in for a failed one on the same commit.
   secret-scan:
     name: Secret Scan
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     if: ${{ github.event.action != 'closed' }}
     permissions:
       contents: read
@@ -147,7 +147,7 @@ jobs:
   # approvals keep their effect). The label is consumed afterwards.
   ai-review-clear:
     name: Clear AI Review
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     if: >-
       github.event.action == 'labeled' &&
       contains(github.event.label.name, 'clear') &&

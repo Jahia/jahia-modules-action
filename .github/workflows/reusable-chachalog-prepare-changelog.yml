@@ -5,7 +5,7 @@ on:
 
 jobs:
   prepare-changelog:
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     permissions:
       contents: write
       pull-requests: write

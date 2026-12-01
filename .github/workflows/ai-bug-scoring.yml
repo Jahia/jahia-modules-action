@@ -97,7 +97,7 @@ on:
 jobs:
   select-bugs:
     name: Select the bugs to score
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     outputs:
       bugs: ${{ steps.select.outputs.bugs }}
       has_bugs: ${{ steps.select.outputs.has_bugs }}
@@ -125,8 +125,8 @@ jobs:
     name: Score the bugs with Claude Code
     needs: select-bugs
     if: needs.select-bugs.outputs.has_bugs == 'true'
-    # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the default flavour.
-    runs-on: ${{ inputs.instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.instance_type }}
+    # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the flavour, and a hosted label maps to its self-hosted pool.
+    runs-on: ${{ inputs.instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.instance_type == 'ubuntu-latest' && fromJSON('["self-hosted", "small"]') || inputs.instance_type == 'ubuntu-slim' && fromJSON('["self-hosted", "slim"]') || inputs.instance_type }}
     timeout-minutes: ${{ fromJSON(inputs.timeout_job) }}
     outputs:
       status: ${{ steps.status.outputs.status }}
