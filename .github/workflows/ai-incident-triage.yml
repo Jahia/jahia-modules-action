@@ -126,7 +126,8 @@ jobs:
     name: Analyze incidents with Claude Code
     needs: select-issues
     if: needs.select-issues.outputs.has_issues == 'true' && !inputs.dry_run
-    runs-on: ${{ inputs.instance_type }}
+    # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the default flavour.
+    runs-on: ${{ inputs.instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.instance_type }}
     # fromJSON: number-typed dispatch inputs materialize as strings, timeout-minutes needs a number
     timeout-minutes: ${{ fromJSON(inputs.timeout_job) }}
     permissions:

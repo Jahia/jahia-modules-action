@@ -125,7 +125,8 @@ jobs:
     name: Score the bugs with Claude Code
     needs: select-bugs
     if: needs.select-bugs.outputs.has_bugs == 'true'
-    runs-on: ${{ inputs.instance_type }}
+    # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the default flavour.
+    runs-on: ${{ inputs.instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.instance_type }}
     timeout-minutes: ${{ fromJSON(inputs.timeout_job) }}
     outputs:
       status: ${{ steps.status.outputs.status }}

@@ -115,7 +115,8 @@ on:
 jobs:
   integration-tests:
     name: Integration Tests
-    runs-on: ${{ inputs.instance_type }}
+    # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the default flavour.
+    runs-on: ${{ inputs.instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.instance_type }}
     strategy:
       fail-fast: false
     timeout-minutes: ${{ inputs.timeout_job }}
