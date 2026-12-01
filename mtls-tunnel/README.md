@@ -82,7 +82,7 @@ An HTTPS example, reaching two internal services in the same job:
 ```yaml
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, small]
     permissions:
       id-token: write   # required: the action cannot grant this to itself
       contents: read

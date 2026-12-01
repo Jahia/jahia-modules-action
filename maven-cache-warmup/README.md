@@ -3,7 +3,7 @@ This action is provided as an alternative to running maven commands within the `
 The primary purposes of such images was to preload a maven cache with the most common dependencies used when building Jahia modules.
 
 ```yaml
-    runs-on: ubuntu-latest 
+    runs-on: [self-hosted, small]
     container:
       image: ghcr.io/jahia/jahia-docker-mvn-cache:11-jdk-noble-mvn-loaded
       credentials:
@@ -17,7 +17,7 @@ The cache warmup achieves a similar objective but without this constraint.
 
 And use this instead:
 ```yaml
-    runs-on: ubuntu-latest   
+    runs-on: [self-hosted, small]
     steps:
       - uses: jahia/jahia-modules-action/maven-cache-warmup@v2
         with:
