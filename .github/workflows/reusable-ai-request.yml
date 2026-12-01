@@ -214,6 +214,16 @@ jobs:
           path: ${{ steps.setup.outputs.cortex_path }}/scratchpad/jahia-ai-triage
           retention-days: 2
 
+      - name: Upload the triage logs to Jahia servers
+        if: always() && steps.dispatch.outcome != 'skipped'
+        uses: jahia/jahia-modules-action/upload-artifact@v2
+        with:
+          destination: "jahia"
+          name: ai-triage-logs
+          path: ${{ steps.setup.outputs.cortex_path }}/scratchpad/jahia-ai-triage
+          retention-days: 30
+          ssh-key: ${{ secrets.BASTION_SSH_PRIVATE_KEY_JAHIACI }}
+
       # Dispatch is the only path to a session, so "ran fine but dispatched nothing" is a
       # failure, not a quiet end: fail here and let the failure aftermath tell the thread.
       - name: Fail the run when nothing was dispatched
