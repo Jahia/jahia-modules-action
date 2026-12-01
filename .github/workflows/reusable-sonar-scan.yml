@@ -101,7 +101,7 @@ jobs:
   # - report on success and don't send a notification
   # - report on failure and send a notification
   notification:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     needs: [sonar-analysis]
     if: always()
     steps:

@@ -18,10 +18,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Nominal use on the small pool: one host, with a canary.
+  # Nominal use on the slim pool: one host, with a canary.
   # This job should PASS
   single-host:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     permissions:
       id-token: write
       contents: read
@@ -61,7 +61,7 @@ jobs:
   # stunnel nor curl/jq/openssl, so this also covers the install step.
   # This job should PASS
   container:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     container:
       image: ubuntu:24.04
     permissions:
@@ -83,7 +83,7 @@ jobs:
   # second port reuses its loopback address instead of taking a new one.
   # This job should PASS
   called-twice:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     permissions:
       id-token: write
       contents: read
@@ -112,7 +112,7 @@ jobs:
   # The job does not grant id-token: write, which a composite action cannot grant itself.
   # This job should FAIL, on the action's own error message rather than on a blank token.
   no-oidc-permission:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     permissions:
       contents: read
     steps:
@@ -129,7 +129,7 @@ jobs:
   # A malformed entry, caught by the action before anything is written to /etc/hosts.
   # This job should FAIL
   invalid-host:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     permissions:
       id-token: write
       contents: read
@@ -148,7 +148,7 @@ jobs:
   # through it, so the canary is what catches it.
   # This job should FAIL
   denied-host:
-    runs-on: [self-hosted, small]
+    runs-on: [self-hosted, slim]
     permissions:
       id-token: write
       contents: read
