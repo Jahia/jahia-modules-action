@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   notify:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, small]
     steps:
       - uses: jahia/jahia-modules-action/slack-notification@v2
         with:

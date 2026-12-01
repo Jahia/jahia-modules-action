@@ -43,11 +43,11 @@ The workflow contains multiple jobs covering different scenarios:
 
 | Job | Runner | Expected Result | Description |
 |-----|--------|-----------------|-------------|
-| `direct-ul-good-url` | `ubuntu-latest` | ✅ Pass | VPN up, validates against a public URL |
-| `vpn-ul-wrong-url` | `ubuntu-latest` | ❌ Fail | VPN up, canary points to an invalid URL |
-| `vpn-ul-good-url` | `ubuntu-latest` | ✅ Pass | VPN up, validates against an internal URL |
-| `vpn-sh-wrong-url` | `self-hosted` | ❌ Fail | VPN up on self-hosted, invalid canary URL |
-| `vpn-sh-good-url` | `self-hosted` | ✅ Pass | VPN up on self-hosted, valid canary URL |
-| `vpn-sh-good-url-container` | `self-hosted` (container) | ❌ Fail | Demonstrates that containerized runs are not supported |
+| `direct-ul-good-url` | `[self-hosted, small]` | ✅ Pass | VPN up, validates against a public URL |
+| `vpn-ul-wrong-url` | `[self-hosted, small]` | ❌ Fail | VPN up, canary points to an invalid URL |
+| `vpn-ul-good-url` | `[self-hosted, small]` | ✅ Pass | VPN up, validates against an internal URL |
+| `vpn-sh-wrong-url` | `[self-hosted, default]` | ❌ Fail | VPN up on self-hosted, invalid canary URL |
+| `vpn-sh-good-url` | `[self-hosted, default]` | ✅ Pass | VPN up on self-hosted, valid canary URL |
+| `vpn-sh-good-url-container` | `[self-hosted, default]` (container) | ❌ Fail | Demonstrates that containerized runs are not supported |
 
 To trigger the test workflow, navigate to **Actions → Test VPN tunnel → Run workflow**.
