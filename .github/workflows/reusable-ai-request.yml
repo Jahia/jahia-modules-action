@@ -45,7 +45,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, '@jahia-ai') && github.event.sender.login != 'jahia-ai' && github.event.sender.login != 'jahia-ci') ||
       (github.event.action == 'review_requested' && (github.event.requested_reviewer.login == 'jahia-ai' || github.event.requested_team.slug == 'engineering-ai')) }}
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     # One gate at a time per issue thread for a mention — the single-agent lock the mention
     # check writes is that mutex's durable record between runs. A review takes a run-unique
     # group, so two requests on two threads never queue on each other. The event, not the

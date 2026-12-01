@@ -122,7 +122,7 @@ on:
 jobs:
     update-signature:
         name: Update module signature
-        runs-on: ubuntu-latest
+        runs-on: [self-hosted, small]
         if: ${{ inputs.update_signature_execute }}
         steps:
             - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
@@ -135,8 +135,8 @@ jobs:
                 nexus_password: ${{ secrets.NEXUS_PASSWORD }}
 
     static-analysis:
-      # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the default flavour.
-      runs-on: ${{ inputs.static_analysis_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.static_analysis_instance_type }}
+      # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the flavour, and a hosted label maps to its self-hosted pool.
+      runs-on: ${{ inputs.static_analysis_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.static_analysis_instance_type == 'ubuntu-latest' && fromJSON('["self-hosted", "small"]') || inputs.static_analysis_instance_type == 'ubuntu-slim' && fromJSON('["self-hosted", "slim"]') || inputs.static_analysis_instance_type }}
       steps:
         - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
           with:
@@ -147,7 +147,7 @@ jobs:
             auditci_level: ${{ inputs.static_analysis_auditci_level }}
     
     build:
-        runs-on: ${{ inputs.build_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.build_instance_type }}
+        runs-on: ${{ inputs.build_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.build_instance_type == 'ubuntu-latest' && fromJSON('["self-hosted", "small"]') || inputs.build_instance_type == 'ubuntu-slim' && fromJSON('["self-hosted", "slim"]') || inputs.build_instance_type }}
         env:
             NEXUS_INTERNAL_URL: ${{ secrets.NEXUS_INTERNAL_URL }}
         container:
@@ -166,7 +166,7 @@ jobs:
                 nexus_password: ${{ secrets.NEXUS_PASSWORD }}
 
     sonar-analysis:
-        runs-on: ${{ inputs.sonar_analysis_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.sonar_analysis_instance_type }}
+        runs-on: ${{ inputs.sonar_analysis_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.sonar_analysis_instance_type == 'ubuntu-latest' && fromJSON('["self-hosted", "small"]') || inputs.sonar_analysis_instance_type == 'ubuntu-slim' && fromJSON('["self-hosted", "slim"]') || inputs.sonar_analysis_instance_type }}
         needs: build
         container:
             image: ${{ inputs.sonar_analysis_container_image }}
@@ -234,7 +234,7 @@ jobs:
         name: SBOM processing
         needs: build
         if: ${{ inputs.sbom_execute}}
-        runs-on: ubuntu-latest
+        runs-on: [self-hosted, small]
         container:
             image: ${{ inputs.sbom_container_image }}
         steps:
@@ -247,7 +247,7 @@ jobs:
         name: Publish module
         needs: [build]
         if: ${{ inputs.publish_execute }}
-        runs-on: ubuntu-latest
+        runs-on: [self-hosted, small]
         container:
             image: ${{ inputs.publish_container_image}}
             credentials:

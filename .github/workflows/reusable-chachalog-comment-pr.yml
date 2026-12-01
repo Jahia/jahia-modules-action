@@ -5,7 +5,7 @@ on:
 
 jobs:
   comment-pr:
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     permissions:
       contents: read
       pull-requests: write
