@@ -5,7 +5,7 @@
 # reusable-ai-request.yml, the only admitted dispatcher: the `plan` job refuses a run whose
 # actor is not the agent account.
 #
-# Two jobs, deliberately. A cheap `plan` job on ubuntu-slim parses and validates the payload,
+# Two jobs, deliberately. A cheap `plan` job on the slim pool parses and validates the payload,
 # because `runs-on` and `timeout-minutes` of the `agent` job cannot be computed from a JSON
 # string in the same job. The `agent` job then runs on the runner label and with the timeout
 # the payload names: mTLS tunnel, Claude Code and cortex setup, one session, the logs
@@ -44,7 +44,7 @@ on:
 jobs:
   plan:
     name: Read the dispatch payload
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     timeout-minutes: 5
     outputs:
       trigger: ${{ steps.parse.outputs.trigger }}

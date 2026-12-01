@@ -69,8 +69,8 @@ on:
 jobs:
   release-module:
     name: Release Module
-    # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the default flavour.
-    runs-on: ${{ inputs.instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.instance_type }}
+    # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the flavour, and a hosted label maps to its self-hosted pool.
+    runs-on: ${{ inputs.instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.instance_type == 'ubuntu-latest' && fromJSON('["self-hosted", "small"]') || inputs.instance_type == 'ubuntu-slim' && fromJSON('["self-hosted", "slim"]') || inputs.instance_type }}
     container:
       image: ${{ inputs.job_container }}
       credentials:
@@ -164,7 +164,7 @@ jobs:
   sbom:
     name: SBOM processing
     needs: release-module
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, small]
     container:
       image: cyclonedx/cyclonedx-cli:0.24.2
     steps:

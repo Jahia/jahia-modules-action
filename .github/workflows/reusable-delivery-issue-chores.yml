@@ -11,7 +11,7 @@ jobs:
   projects-label:
     name: Projects on Labels
     if: ${{ (github.event.action == 'labeled' || github.event.action == 'typed') && github.event.sender.login != 'jahia-ci' }}
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     steps:   
       # Issue type is not available by default, this makes it available for if conditions
       - name: Get Issue type
@@ -123,7 +123,7 @@ jobs:
   epic-creation:
     name: For every new Epic
     if: ${{ github.event.action == 'opened' && github.event.sender.login != 'jahia-ci' }}
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     steps:
       # Issue type is not available by default, this makes it available for if conditions
       - name: Get Issue type
@@ -150,7 +150,7 @@ jobs:
   bug-triage:
     name: Bugs Triage on Bug type
     if: ${{ (github.event.action == 'opened' || github.event.action == 'typed') && github.event.sender.login != 'jahia-ci' && github.repository != 'Jahia/pm' }}
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     steps:
       # Issue type is not available by default, this makes it available for if conditions
       - name: Get Issue type
@@ -169,7 +169,7 @@ jobs:
   projects-milestone:
     name: Projects on Milestones
     if: ${{ (github.event.action == 'milestoned' || github.event.action == 'demilestoned') && github.event.sender.login != 'jahia-ci' }}
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     steps:
       # Adds or removes the "Product Team" project if a milestone is added
       # or removed
@@ -181,7 +181,7 @@ jobs:
 
   transfer:
     name: Transfer
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, small]
     needs: [projects-label, epic-creation, bug-triage, projects-milestone]
     if: always() && github.event.sender.login != 'jahia-ci'
     steps:
@@ -228,7 +228,7 @@ jobs:
 
   links:
     name: Links
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     needs: transfer
     if: always() && github.event.sender.login != 'jahia-ci'
     steps:
