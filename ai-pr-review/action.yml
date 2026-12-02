@@ -116,9 +116,9 @@ runs:
         [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || REVIEWED_SHA=""
         echo "reviewed_sha=$REVIEWED_SHA" >> "$GITHUB_OUTPUT"
         # A runner keeps no trace between runs, so the round of this run comes from the trail
-        # Review Logs of the pull request. With no checkout, with a checkout that is no repository
-        # of its own, or with a Cortex that has no trail, the run records no round and the trail
-        # gets no row.
+        # Review Logs of the pull request. With no checkout, with a checkout that the check below
+        # refuses, or with a Cortex that has no trail, the run records no round and the trail gets
+        # no row.
         SLUG=${PR_URL#https://github.com/}; SLUG=${SLUG%/pull/*}
         CHECKOUT=""
         if [ -n "$CHECKOUT_ROOT" ] && [ -d "$CHECKOUT_ROOT/${SLUG#*/}" ]; then
@@ -126,17 +126,33 @@ runs:
         elif [ -n "$CHECKOUT_ROOT" ]; then
           echo "::warning title=No git reads::the pre-fetch step made no checkout at $CHECKOUT_ROOT/${SLUG#*/}"
         fi
-        # pr-review trail names the pull request by the origin of the checkout. git searches the
-        # parent directories, so a plain directory gives the origin of an enclosing repository.
+        # pr-review trail, and the record of the agent, name the pull request by the origin that git
+        # reads in the checkout. git searches the parent directories, so a plain directory gives the
+        # origin of an enclosing repository, and an existing directory can hold another repository.
         TRAIL_CHECKOUT=""
+        TRAIL_REFUSAL=""
         if [ -n "$CHECKOUT" ]; then
-          if ! TOPLEVEL=$(git -C "$CHECKOUT" rev-parse --show-toplevel); then
-            echo "::warning title=No review trail::git cannot read the checkout $CHECKOUT, so the run records no round and the trail gets no row"
-          elif [ "$TOPLEVEL" -ef "$CHECKOUT" ]; then
-            TRAIL_CHECKOUT=$CHECKOUT
+          GIT_ERRORS=$(mktemp)
+          if ! TOPLEVEL=$(git -C "$CHECKOUT" rev-parse --show-toplevel 2>"$GIT_ERRORS"); then
+            GIT_ERROR=$(grep -E '^(fatal|error):' "$GIT_ERRORS" | tail -n 1) || GIT_ERROR="git printed no error line"
+            TRAIL_REFUSAL="git cannot read the checkout $CHECKOUT: $GIT_ERROR"
+          elif ! [ "$TOPLEVEL" -ef "$CHECKOUT" ]; then
+            TRAIL_REFUSAL="the checkout $CHECKOUT is no repository of its own: git reads the one at $TOPLEVEL"
           else
-            echo "::warning title=No review trail::the checkout $CHECKOUT is no repository of its own: git reads the one at $TOPLEVEL, so the run records no round and the trail gets no row"
+            ORIGIN=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || ORIGIN=""
+            # The repository as pr-review reads it from the origin: no trailing `/`, no `.git`.
+            ORIGIN_SLUG=${ORIGIN%/}; ORIGIN_SLUG=${ORIGIN_SLUG%.git}; ORIGIN_SLUG=${ORIGIN_SLUG#*github.com[/:]}
+            if [ -z "$ORIGIN" ]; then
+              TRAIL_REFUSAL="the checkout $CHECKOUT has no origin"
+            # GitHub names a repository in any case.
+            elif ! grep -qixF -e "$SLUG" <<<"$ORIGIN_SLUG"; then
+              TRAIL_REFUSAL="the origin of the checkout $CHECKOUT is $ORIGIN, not the repository $SLUG"
+            else
+              TRAIL_CHECKOUT=$CHECKOUT
+            fi
           fi
+          rm -f "$GIT_ERRORS"
+          [ -z "$TRAIL_REFUSAL" ] || echo "::warning title=No review trail::$TRAIL_REFUSAL, so the run records no round and the trail gets no row"
         fi
         REVIEW_ROUND=""
         if [ -n "$TRAIL_CHECKOUT" ]; then
