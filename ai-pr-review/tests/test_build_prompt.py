@@ -282,6 +282,17 @@ class BuildPromptTest(unittest.TestCase):
                                     bin_dir=bin_dir)
                 self.assertIn(f'git cannot read the head of the checkout {checkout}: {error}\n', result.stderr)
 
+    def test_a_head_that_git_cannot_read_names_the_error_of_git_in_any_locale(self):
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        os.makedirs(checkout)
+        bin_dir = self.write_fake_git(checkout, '[ "$LC_ALL" = C ] && echo "fatal: dubious ownership" >&2 '
+                                                '|| echo "fatal : propriété douteuse" >&2\necho "hint: y" >&2\nexit 3')
+        with mock.patch.dict(os.environ, {'LC_ALL': 'fr_FR.UTF-8'}):
+            result = run_script(os.path.join(self.root, 'logs'), 'Read', checkout=checkout, reviewed_sha='f' * 40,
+                                bin_dir=bin_dir)
+        self.assertIn(f'git cannot read the head of the checkout {checkout}: fatal: dubious ownership\n',
+                      result.stderr)
+
     def test_a_run_with_no_git_names_the_error_of_the_call(self):
         checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
         os.makedirs(checkout)
@@ -521,7 +532,7 @@ class PrepStepTest(unittest.TestCase):
         self.assert_no_trail(*self.run_prep_lines_with_git(script, {'LC_ALL': 'fr_FR.UTF-8'}),
                              f'git cannot read the checkout {self.checkout}: fatal: not a git repository')
 
-    def test_the_prep_step_reads_no_repository_above_the_test_or_of_the_caller(self):
+    def test_run_prep_lines_reads_no_repository_above_the_test_or_of_the_caller(self):
         other = os.path.join(self.root, 'other')
         make_checkout(other, ORIGIN)
         os.makedirs(self.checkout)
@@ -535,7 +546,7 @@ class PrepStepTest(unittest.TestCase):
                               output)
                 self.assertEqual(step_outputs, 'trail_checkout=\n')
 
-    def test_the_prep_step_reads_no_git_config_of_the_caller(self):
+    def test_run_prep_lines_reads_no_git_config_of_the_caller(self):
         home = os.path.join(self.root, 'home')
         os.makedirs(home)
         with open(os.path.join(home, '.gitconfig'), 'w', encoding='utf-8') as fh:
