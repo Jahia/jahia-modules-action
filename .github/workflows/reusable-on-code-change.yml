@@ -205,7 +205,7 @@ jobs:
             elasticsearch_image: ${{ inputs.integration_tests_elasticsearch_image }}
             jcustomer_image: ${{ inputs.integration_tests_jcustomer_image }}
             should_skip_testrail: ${{ inputs.integration_tests_should_skip_testrail }}
-            pagerduty_incident_service: ${{ inputs.integration_tests_pagerduty_incident_service }}
+            incident_service: ${{ inputs.integration_tests_pagerduty_incident_service }}
             jahia_cluster_enabled: false
 
     integration-tests-cluster:
@@ -228,7 +228,7 @@ jobs:
             elasticsearch_image: ${{ inputs.integration_tests_elasticsearch_image }}
             jcustomer_image: ${{ inputs.integration_tests_jcustomer_image }}
             should_skip_testrail: ${{ inputs.integration_tests_should_skip_testrail }}
-            pagerduty_incident_service: ${{ inputs.integration_tests_pagerduty_incident_service }}
+            incident_service: ${{ inputs.integration_tests_pagerduty_incident_service }}
             jahia_cluster_enabled: true
     sbom:
         name: SBOM processing

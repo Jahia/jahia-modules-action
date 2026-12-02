@@ -129,7 +129,9 @@ jobs:
             echo "incident_service=${{ inputs.incident_service }}" >> $GITHUB_OUTPUT
           else
             echo "incident_service=${{ inputs.pagerduty_incident_service }}" >> $GITHUB_OUTPUT
-            echo "::warning::The 'pagerduty_incident_service' input is deprecated. Please use 'incident_service' instead."
+            if [ -n "${{ inputs.pagerduty_incident_service }}" ]; then
+              echo "::warning::The 'pagerduty_incident_service' input is deprecated. Please use 'incident_service' instead."
+            fi
           fi
 
           if [ "${{ inputs.pagerduty_skip_notification }}" = "true" ]; then
@@ -148,7 +150,7 @@ jobs:
       - uses: KengoTODA/actions-setup-docker-compose@477353946803dd64eaa44008b865b6bfc88cab4e #v1.2.4
         with:
           version: "1.29.2"
-      - uses: s4u/setup-maven-action@6c4e9964d4ecb8f1026310cd8618791fd51a8016 #v1.19.0
+      - uses: s4u/setup-maven-action@5d4481650d2563723ad6c5e8f009ac8fd746e3e8 #v1.22.0
         with:
           java-distribution: ${{ inputs.mvn_java_distribution }}
           java-version: ${{ inputs.mvn_java_version }}
