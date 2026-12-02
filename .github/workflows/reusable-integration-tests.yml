@@ -95,6 +95,10 @@ on:
       mvn_java_version:
         type: string
         default: 11
+      mvn_maven_version:
+        type: string
+        description: "Maven version to install. Maven 3.10 drops the taglib package imports of a JSP test module."
+        default: "3.9.16"
       catalina_context:
         type: string
         default: ""
@@ -154,6 +158,7 @@ jobs:
         with:
           java-distribution: ${{ inputs.mvn_java_distribution }}
           java-version: ${{ inputs.mvn_java_version }}
+          maven-version: ${{ inputs.mvn_maven_version }}
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
         with:
           ref: ${{ inputs.module_branch }}
