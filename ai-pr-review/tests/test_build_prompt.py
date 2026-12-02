@@ -408,7 +408,8 @@ def run_prep_lines(checkout_root, cortex_path, reviewed_sha):
            if name not in ('CHECKOUT', 'REVIEWED_SHA', 'REVIEW_ROUND') and not name.startswith('GIT_')}
     with tempfile.TemporaryDirectory() as directory:
         env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=cortex_path,
-                   GIT_CEILING_DIRECTORIES=os.path.dirname(cortex_path), GITHUB_OUTPUT=os.path.join(directory, 'output'))
+                   GIT_CEILING_DIRECTORIES=os.path.dirname(cortex_path), GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_CONFIG_NOSYSTEM='1', GITHUB_OUTPUT=os.path.join(directory, 'output'))
         # The options of `shell: bash` on GitHub Actions.
         stdout = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', shell], env=env, check=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
@@ -500,17 +501,25 @@ class PrepStepTest(unittest.TestCase):
                              '(or any of the parent directories): .git')
         self.assertEqual(output.count('fatal:'), 1)
 
-    def test_the_prep_step_reads_no_trail_when_git_fails_with_no_error_line(self):
+    def run_prep_lines_with_git(self, script, environ=None):
         make_checkout(self.checkout, ORIGIN)
         bin_dir = os.path.join(self.root, 'bin')
-        os.makedirs(bin_dir)
+        os.makedirs(bin_dir, exist_ok=True)
         with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
-            fh.write('#!/bin/sh\nexit 1\n')
+            fh.write(f'#!/bin/sh\n{script}\n')
         os.chmod(os.path.join(bin_dir, 'git'), 0o755)
-        with mock.patch.dict(os.environ, {'PATH': f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}):
-            output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
-        self.assert_no_trail(output, step_outputs,
+        with mock.patch.dict(os.environ, {'PATH': f"{bin_dir}{os.pathsep}{os.environ['PATH']}", **(environ or {})}):
+            return run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+
+    def test_the_prep_step_reads_no_trail_when_git_fails_with_no_error_line(self):
+        self.assert_no_trail(*self.run_prep_lines_with_git('exit 1'),
                              f'git cannot read the checkout {self.checkout}: git printed no error line')
+
+    def test_the_prep_step_reads_the_error_line_of_git_in_any_locale(self):
+        script = ('[ "$LC_ALL" = C ] && echo "fatal: not a git repository" >&2 '
+                  '|| echo "fatal : ce n\'est pas un dépôt git" >&2\nexit 128')
+        self.assert_no_trail(*self.run_prep_lines_with_git(script, {'LC_ALL': 'fr_FR.UTF-8'}),
+                             f'git cannot read the checkout {self.checkout}: fatal: not a git repository')
 
     def test_the_prep_step_reads_no_repository_above_the_test_or_of_the_caller(self):
         other = os.path.join(self.root, 'other')
@@ -526,11 +535,23 @@ class PrepStepTest(unittest.TestCase):
                               output)
                 self.assertEqual(step_outputs, 'trail_checkout=\n')
 
+    def test_the_prep_step_reads_no_git_config_of_the_caller(self):
+        home = os.path.join(self.root, 'home')
+        os.makedirs(home)
+        with open(os.path.join(home, '.gitconfig'), 'w', encoding='utf-8') as fh:
+            fh.write('[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n')
+        make_checkout(self.checkout, 'https://github.com/Other/example.git')
+        with mock.patch.dict(os.environ, {'HOME': home, 'XDG_CONFIG_HOME': home}):
+            output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        self.assert_no_trail(output, step_outputs,
+                             f'the origin of the checkout {self.checkout} is https://github.com/Other/example.git, '
+                             'not the repository Jahia/example')
+
     def test_each_output_of_the_prep_step_that_a_step_reads_is_one_that_the_prep_step_writes(self):
         action = read_action()
         prep = action[action.index('      id: prep\n'):]
         prep = prep[:prep.index('\n    - name: ')]
-        written = set(re.findall(r'echo "(\w+)=.*>> "\$GITHUB_OUTPUT"', prep))
+        written = set(re.findall(r'^\s*echo "(\w+)=.*>> "\$GITHUB_OUTPUT"$', prep, re.M))
         read = set(re.findall(r'steps\.prep\.outputs\.(\w+)', action))
         self.assertIn('trail_checkout', read)
         self.assertLessEqual(read, written)

@@ -133,7 +133,7 @@ runs:
         TRAIL_REFUSAL=""
         if [ -n "$CHECKOUT" ]; then
           GIT_ERRORS=$(mktemp)
-          if ! TOPLEVEL=$(git -C "$CHECKOUT" rev-parse --show-toplevel 2>"$GIT_ERRORS"); then
+          if ! TOPLEVEL=$(LC_ALL=C git -C "$CHECKOUT" rev-parse --show-toplevel 2>"$GIT_ERRORS"); then
             GIT_ERROR=$(grep -E '^(fatal|error):' "$GIT_ERRORS" | tail -n 1) || GIT_ERROR="git printed no error line"
             TRAIL_REFUSAL="git cannot read the checkout $CHECKOUT: $GIT_ERROR"
           elif ! [ "$TOPLEVEL" -ef "$CHECKOUT" ]; then
