@@ -281,13 +281,20 @@ action only states the floor.
 The permission surface is one list for all profiles, because the profile is only known once
 the session runs. The runner is ephemeral, so local operations (file writes, read-only plain
 git) are allowed generously; the `disallowed_tools` default is the floor no
-profile may cross — merge/ready/review/close, the raw `gh` issue writes (`gh issue create` included),
+profile may cross — merge/ready/review, the raw `gh` issue writes (`gh issue create` and
+`gh issue close` included),
 arbitrary forge writes (`gh api`, releases, workflows, secrets), force/mirror/delete pushes,
 `git remote`, and `EnterWorktree`, which would mint a worktree outside `cortex-sources`. Which
 profile *uses* the write verbs is governed by the skill: only the Software Developer ships
 code.
 
 A person may ask the agent for a new issue, or for a place on a board. The agent runs `gh-wrapper issue create`, which keeps the duplicate check, then `gh-wrapper project item-add` and `project item-edit`. It never answers such a request with a draft for a person to paste.
+
+The agent may also close its issue, through `gh-wrapper issue close` and as completed only, when
+a person asked or when the finished work is linked and no step remains for anyone; the cortex
+`jahia-issue-agent` skill states the rule, and a cortex `PreToolUse` hook refuses a close with no
+`-c` closing comment. A close is reversible — `issue reopen` stays out of the allow list, so a
+close a person undoes stays undone — and gh-wrapper publishes an `issue_closed` event for it.
 
 An issue write runs through `gh-wrapper issue comment` and `gh-wrapper issue edit`, the
 route the cortex `jahia-issue-agent` skill moves to, or through the issue-agent tool, which
