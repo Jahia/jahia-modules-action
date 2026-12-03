@@ -158,7 +158,7 @@ The payload, version 1. Only `origin` is required.
 | `version` | integer | `1` | Contract version. Another value fails the `plan` job. |
 | `trigger` | `mention` or `review` | `mention` | The path that raised the request, which picks the job that runs: the agent session or the AI review. The validator still accepts `summary`, the retired TL;DR value, and such a payload runs nothing past `plan`. |
 | `runner` | string | `default` | A flavour of [the runner list](#runner-flavours), whose labels become `runs-on` of the `agent` job. Any other value fails the `plan` job. `self-hosted` and the exact labels of a flavour, the older spellings, still resolve. |
-| `timeout_minutes` | integer, 6 to 360 | `65` | `timeout-minutes` of the `agent` job. The agent stops 5 minutes before it, so the artifacts upload. |
+| `timeout_minutes` | integer, 6 to 360 | `75` | `timeout-minutes` of the `agent` job. The agent stops 5 minutes before it, so the artifacts upload. |
 | `model` | string | `opus` | An alias the gateway maps, or a model name it serves verbatim. Empty keeps the CLI default. |
 | `origin.repository` | string `owner/repo` | none | Repository of the thread. It must belong to the owner of the running repository. |
 | `origin.number` | integer | none | Issue or pull request number. |

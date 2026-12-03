@@ -105,8 +105,9 @@ Two deterministic mechanisms make this idempotent:
 - **The review request is *fulfilled* by the review**: the agent submits with the `jahia-ai`
   account's token, so GitHub clears the pending request the moment the review lands. A team
   request is cleared the same way only because `jahia-ai` is a member of the team. A
-  crashed agent submits nothing, the request stays pending, and re-running the workflow (or
-  re-requesting) retries. After an error other than HTTP 422, the submit step looks three times,
+  crashed agent submits nothing; the reusable workflow then withdraws the pending request, so
+  a failed run cannot block the merge, and its failure note on the PR says so — adding the
+  reviewer back requests the review again. After an error other than HTTP 422, the submit step looks three times,
   10 seconds apart, for a review of this run, because GitHub can create a review after it
   answers an error.
 
@@ -171,7 +172,7 @@ files rather than spending its budget gathering them.
 | `model` | no | `opus` | Claude Code `--model` value: an `opus`/`sonnet`/`haiku` alias the gateway maps, or a model name it serves verbatim (see [Which model runs](#which-model-runs)) |
 | `marker` | no | `<!-- cortex-pr-review -->` | Marker the agent must put in every review body |
 | `post_review` | no | `true` | `false` = review mode: store the would-be review in `logs_dir/reviews` instead of submitting |
-| `job_timeout_minutes` | no | `65` | The calling job's `timeout-minutes`; the agent's own budget is this minus a 5-minute reserve (see [Timeouts](#timeouts)) |
+| `job_timeout_minutes` | no | `75` | The calling job's `timeout-minutes`; the agent's own budget is this minus a 5-minute reserve (see [Timeouts](#timeouts)) |
 | `prefetch_checkout` | no | `true` | Also check the PR head out for the agent; `false` reviews from the diff alone |
 | `allowed_tools` | no | see `action.yml` | Claude Code `--allowedTools` value |
 | `disallowed_tools` | no | see `action.yml` | Claude Code `--disallowedTools` value (a deny rule beats an allow rule) |
@@ -417,11 +418,11 @@ edits the comment. A run with no checkout records no round and adds no row.
 
 Two nested budgets, and only the inner one is safe to hit:
 
-- `timeout_job` (default **65 minutes**) is the job's `timeout-minutes`. Reaching it makes
+- `timeout_job` (default **75 minutes**) is the job's `timeout-minutes`. Reaching it makes
   GitHub **cancel the job mid-step**: the agent is killed without the run ever producing its
   trace, its transcript or its job-summary row, and the review request is left pending with
   no explanation.
-- The **agent budget** is `job_timeout_minutes` minus a 5-minute reserve (so **60 minutes**
+- The **agent budget** is `job_timeout_minutes` minus a 5-minute reserve (so **70 minutes**
   by default), enforced by this action with `timeout(1)` around the CLI. Reaching it is an
   ordinary step failure we control: the partial `review.stream.jsonl` is still rendered into
   `review.transcript.log`, the artifact is still uploaded to both destinations, the PR status
