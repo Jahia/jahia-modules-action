@@ -101,7 +101,10 @@ Two deterministic mechanisms make this idempotent:
 - **`check-request` guard** (LLM-free, cheap runner): before a self-hosted runner is engaged,
   it re-reads the PR and only proceeds when the PR is open AND the reviewer is still in
   `requested_reviewers`, or the reviewer team is still in `requested_teams`. Workflow re-runs,
-  duplicate event deliveries, or requests withdrawn in the meantime are skipped.
+  duplicate event deliveries, or requests withdrawn in the meantime are skipped. The review job
+  of the execution workflow runs the same check again before it reviews, because one request
+  fires one event for the reviewer and one for its team, and each event dispatches a run: the
+  run the concurrency group held back finds the request fulfilled and reviews nothing.
 - **The review request is *fulfilled* by the review**: the agent submits with the `jahia-ai`
   account's token, so GitHub clears the pending request the moment the review lands. A team
   request is cleared the same way only because `jahia-ai` is a member of the team. A
