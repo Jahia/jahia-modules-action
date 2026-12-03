@@ -372,7 +372,7 @@ between two runs, so the prep step reads the round of the run from that trail wi
 edits the comment. A run with no checkout records no round and adds no row. The prep step also
 skips the trail, and prints a `No review trail` warning, in these cases:
 
-- git cannot read the checkout.
+- git cannot read the checkout or its origin.
 - The checkout directory is no repository of its own. git would then read the origin of an
   enclosing repository, such as the Cortex checkout.
 - The checkout has no origin, or its origin is not the repository of the pull request. A runner

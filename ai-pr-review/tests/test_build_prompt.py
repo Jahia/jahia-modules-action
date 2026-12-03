@@ -521,15 +521,29 @@ class PrepStepTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {'PATH': f"{bin_dir}{os.pathsep}{os.environ['PATH']}", **(environ or {})}):
             return self.run_prep_lines(self.checkout_root)
 
-    def test_the_prep_step_reads_no_trail_when_git_fails_with_no_error_line(self):
-        self.assert_no_trail(*self.run_prep_lines_with_git('exit 1'),
-                             f'git cannot read the checkout {self.checkout}: git printed no error line')
+    def test_the_prep_step_names_a_failure_of_git_with_no_error_line(self):
+        for script, failure in (
+                ('exit 3', 'exit code 3'),
+                ('echo "warning: unable to access /etc/gitconfig: Permission denied" >&2\necho >&2\nexit 128',
+                 'warning: unable to access /etc/gitconfig: Permission denied')):
+            with self.subTest(script=script):
+                shutil.rmtree(self.checkout, ignore_errors=True)
+                self.assert_no_trail(*self.run_prep_lines_with_git(script),
+                                     f'git cannot read the checkout {self.checkout}: {failure}')
 
     def test_the_prep_step_reads_the_error_line_of_git_in_any_locale(self):
         script = ('[ "$LC_ALL" = C ] && echo "fatal: not a git repository" >&2 '
                   '|| echo "fatal : ce n\'est pas un dépôt git" >&2\nexit 128')
         self.assert_no_trail(*self.run_prep_lines_with_git(script, {'LC_ALL': 'fr_FR.UTF-8'}),
                              f'git cannot read the checkout {self.checkout}: fatal: not a git repository')
+
+    def test_the_prep_step_names_the_error_of_git_that_cannot_read_the_origin(self):
+        script = ('[ "$3" = rev-parse ] && echo "$2" && exit 0\n'
+                  '[ "$LC_ALL" = C ] && echo "fatal: bad config line 8 in file .git/config" >&2 '
+                  '|| echo "fatal : ligne de configuration 8 incorrecte" >&2\nexit 128')
+        self.assert_no_trail(*self.run_prep_lines_with_git(script, {'LC_ALL': 'fr_FR.UTF-8'}),
+                             f'git cannot read the origin of the checkout {self.checkout}: fatal: bad config line 8 '
+                             'in file .git/config')
 
     def test_run_prep_lines_reads_no_repository_above_the_test_or_of_the_caller(self):
         other = os.path.join(self.root, 'other')

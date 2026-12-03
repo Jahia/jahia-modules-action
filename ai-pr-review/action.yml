@@ -133,17 +133,23 @@ runs:
         TRAIL_REFUSAL=""
         if [ -n "$CHECKOUT" ]; then
           GIT_ERRORS=$(mktemp)
-          if ! TOPLEVEL=$(LC_ALL=C git -C "$CHECKOUT" rev-parse --show-toplevel 2>"$GIT_ERRORS"); then
-            GIT_ERROR=$(grep -E '^(fatal|error):' "$GIT_ERRORS" | tail -n 1) || GIT_ERROR="git printed no error line"
-            TRAIL_REFUSAL="git cannot read the checkout $CHECKOUT: $GIT_ERROR"
+          # The last error line of git, else its last line, else its exit code.
+          git_error() { grep -E '^(fatal|error):' "$GIT_ERRORS" | tail -n 1 || grep . "$GIT_ERRORS" | tail -n 1 || echo "exit code $1"; }
+          GIT_STATUS=0
+          TOPLEVEL=$(LC_ALL=C git -C "$CHECKOUT" rev-parse --show-toplevel 2>"$GIT_ERRORS") || GIT_STATUS=$?
+          if [ "$GIT_STATUS" != 0 ]; then
+            TRAIL_REFUSAL="git cannot read the checkout $CHECKOUT: $(git_error "$GIT_STATUS")"
           elif ! [ "$TOPLEVEL" -ef "$CHECKOUT" ]; then
             TRAIL_REFUSAL="the checkout $CHECKOUT is no repository of its own: git reads the one at $TOPLEVEL"
           else
-            ORIGIN=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || ORIGIN=""
+            ORIGIN=$(LC_ALL=C git -C "$CHECKOUT" remote get-url origin 2>"$GIT_ERRORS") || GIT_STATUS=$?
             # The repository as pr-review reads it from the origin: no trailing `/`, no `.git`.
             ORIGIN_SLUG=${ORIGIN%/}; ORIGIN_SLUG=${ORIGIN_SLUG%.git}; ORIGIN_SLUG=${ORIGIN_SLUG#*github.com[/:]}
-            if [ -z "$ORIGIN" ]; then
+            # git exits 2 on a remote that the checkout does not have.
+            if [ "$GIT_STATUS" = 2 ]; then
               TRAIL_REFUSAL="the checkout $CHECKOUT has no origin"
+            elif [ "$GIT_STATUS" != 0 ]; then
+              TRAIL_REFUSAL="git cannot read the origin of the checkout $CHECKOUT: $(git_error "$GIT_STATUS")"
             # GitHub names a repository in any case.
             elif ! grep -qixF -e "$SLUG" <<<"$ORIGIN_SLUG"; then
               TRAIL_REFUSAL="the origin of the checkout $CHECKOUT is $ORIGIN, not the repository $SLUG"
