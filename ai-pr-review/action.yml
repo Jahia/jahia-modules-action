@@ -293,11 +293,19 @@ runs:
         # the agent: a refusal tells the agent nothing it can act on, so the tally is only ever
         # useful to the humans who decide what the NEXT allowlist carries.
         python3 "$GITHUB_ACTION_PATH/src/denied-calls.py" "$STREAM_FILE" "$LOG_DIR/denied-calls.md" --label "$PR_KEY"
-        # 124/137: `timeout` stopped the agent. It had not finished reviewing — that is a budget
-        # problem, not a broken run, so say so and fail the step (the logs are already collected).
+        # 124/137: `timeout` stopped the agent. The agent renders the review file before it
+        # posts the trail, so a run cut at the budget may already hold the whole review:
+        # delivering it is this action's duty, so the submit step below posts it and the
+        # run succeeds with a warning. Without one, the budget cut a review nothing can
+        # recover — that is a budget problem, not a broken run, so say so and fail the
+        # step (the logs are already collected).
         if [ "$EXIT_CODE" -eq 124 ] || [ "$EXIT_CODE" -eq 137 ]; then
-          echo "::error title=AI review timed out::The agent was stopped after ${TIMEOUT_MINUTES}m without delivering a review. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log). Label the pull request 'Long AI review' if it legitimately needs longer, then re-request the review. A repository that needs longer on every pull request raises timeout_job on the calling workflow."
-          exit 1
+          if [ -s "$LOG_DIR/reviews/pr-$PR_KEY.review.json" ]; then
+            echo "::warning title=AI review cut short::The agent was stopped at its ${TIMEOUT_MINUTES}m budget after rendering the review, and the run submits what it rendered. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log)."
+          else
+            echo "::error title=AI review timed out::The agent was stopped after ${TIMEOUT_MINUTES}m without delivering a review. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log). Label the pull request 'Long AI review' if it legitimately needs longer, then re-request the review. A repository that needs longer on every pull request raises timeout_job on the calling workflow."
+            exit 1
+          fi
         fi
         if [ "$EXIT_CODE" -ne 0 ]; then
           echo "::warning::Agent exited with code $EXIT_CODE — the review request stays pending; re-run this workflow or re-request the review to retry"
