@@ -81,7 +81,7 @@ jobs:
         uses: jahia/jahia-modules-action/ai-check-requester@v2
 
       # mention: trigger filter and single-agent lock (one session per thread at a time).
-      # 65 min is the session timeout the triage grants by default, which also sizes the
+      # 75 min is the session timeout the triage grants by default, which also sizes the
       # stale-lock rule, and the two must stay the same here and in the dispatch step below.
       - name: Check an agent session is owed
         id: mention
@@ -91,7 +91,7 @@ jobs:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           issue_number: ${{ github.event.issue.number }}
           agent_login: jahia-ai
-          timeout_job: 65
+          timeout_job: 75
 
       # review: only proceed while the review request is still pending.
       - name: Check the review request is pending
@@ -183,7 +183,7 @@ jobs:
 
       # One call for every trigger. The mention fields are empty strings for a review, which
       # the action reads as its defaults ("issue", session 1), exactly as when the keys were
-      # not passed at all. The timeout is 65 minutes (the same value the
+      # not passed at all. The timeout is 75 minutes (the same value the
       # mention check's stale-lock rule was given), except for a review on a pull request
       # carrying a label whose name contains `Long AI review` (any casing, such as
       # `⏱️ Long AI review`): 60 minutes of pure review time. The label is how one pull
@@ -198,7 +198,7 @@ jobs:
           trigger: ${{ needs.gate.outputs.trigger }}
           target: ${{ needs.gate.outputs.target }}
           session_index: ${{ needs.gate.outputs.session_index }}
-          timeout_job: ${{ needs.gate.outputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && 60 || 65 }}
+          timeout_job: ${{ needs.gate.outputs.trigger == 'review' && contains(join(github.event.pull_request.labels.*.name, ','), 'Long AI review') && 60 || 75 }}
           model: opus
           cortex_ref: main
           dispatch_workflow: delivery-ai-agent.yml

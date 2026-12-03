@@ -326,6 +326,35 @@ jobs:
           delete: true
 
       # cancelled() too: a job timeout or a cancelled run is neither success() nor failure().
+      # A failed run submits no review, so the review request would stay pending — and a
+      # pending request can block the merge of the pull request. Withdraw it, as
+      # ai-pr-review/clear does: best-effort, because the failure note below must still be
+      # written when GitHub refuses the withdrawal. The team is the one the guard accepts
+      # a request of (reusable-ai-request.yml), withdrawn alone when it is not requested.
+      - name: Withdraw the review request — the run failed
+        if: failure() || cancelled()
+        uses: actions/github-script@v9
+        env:
+          REVIEWER: ${{ inputs.agent_login }}
+          PR_NUMBER: ${{ needs.plan.outputs.origin_number }}
+        with:
+          github-token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          script: |
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/')
+            const pull_number = Number(process.env.PR_NUMBER)
+            try {
+              await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number,
+                reviewers: [process.env.REVIEWER], team_reviewers: ['engineering-ai'] })
+              core.info(`withdrew the review request of ${process.env.REVIEWER} and of team engineering-ai`)
+            } catch (e) {
+              core.info(`withdrawal with the team refused (${e.message}) — withdrawing the reviewer alone`)
+              try {
+                await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number,
+                  reviewers: [process.env.REVIEWER] })
+                core.info(`withdrew the review request of ${process.env.REVIEWER}`)
+              } catch (e2) { core.warning(`no review request withdrawn: ${e2.message}`) }
+            }
+
       - name: Replace the status comment with a failure note
         if: failure() || cancelled()
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
@@ -334,4 +363,4 @@ jobs:
           header: ai-pr-review-status
           number: ${{ needs.plan.outputs.origin_number }}
           message: |
-            ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the request stays pending. Re-request a review from this account to retry; the run's `ai-pr-review-logs` artifact has the detail.
+            ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the run's `ai-pr-review-logs` artifact has the detail. `${{ inputs.agent_login }}` was removed as a reviewer so the pending request does not block this pull request; add it back as a reviewer at any time to run the review again.
