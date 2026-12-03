@@ -425,9 +425,10 @@ Two nested budgets, and only the inner one is safe to hit:
 - The **agent budget** is `job_timeout_minutes` minus a 5-minute reserve (so **70 minutes**
   by default), enforced by this action with `timeout(1)` around the CLI. Reaching it is an
   ordinary step failure we control: the partial `review.stream.jsonl` is still rendered into
-  `review.transcript.log`, the artifact is still uploaded to both destinations, the PR status
-  comment is still replaced with the failure note, and the job log carries an explicit
-  `AI review timed out` error.
+  `review.transcript.log`, the artifact is still uploaded to both destinations — and when the
+  agent had already rendered the review file, the run submits it and succeeds with an
+  `AI review cut short` warning. Without a rendered review the PR status comment is replaced
+  with the failure note, and the job log carries an explicit `AI review timed out` error.
 
 So a review that runs out of time is meant to fail on the agent budget, never on
 `timeout_job`. When a repository's PRs legitimately need longer (large dependency bumps, a
