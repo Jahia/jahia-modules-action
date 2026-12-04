@@ -389,7 +389,8 @@ class BuildPromptTest(unittest.TestCase):
 
 
 def run_prep_lines(checkout_root, cortex_path, reviewed_sha):
-    # The prep step of action.yml, from the slug of the pull request to the export of the checkout.
+    # The prep step of action.yml, from the slug of the pull request to the export of the checkout: its output
+    # and its step outputs.
     with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'action.yml'), encoding='utf-8') as fh:
         lines = [line.strip() for line in fh]
     start = lines.index('SLUG=${PR_URL#https://github.com/}; SLUG=${SLUG%/pull/*}')
@@ -398,8 +399,14 @@ def run_prep_lines(checkout_root, cortex_path, reviewed_sha):
                        '''sh -c 'echo "checkout=$CHECKOUT reviewed_sha=$REVIEWED_SHA round=$REVIEW_ROUND"' '''])
     env = {name: value for name, value in os.environ.items()
            if name not in ('CHECKOUT', 'REVIEWED_SHA', 'REVIEW_ROUND')}
-    env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=cortex_path)
-    return subprocess.run(['bash', '-c', shell], env=env, check=True, capture_output=True, text=True).stdout
+    with tempfile.TemporaryDirectory() as directory:
+        env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=cortex_path,
+                   GITHUB_OUTPUT=os.path.join(directory, 'output'))
+        # The options of `shell: bash` on GitHub Actions.
+        stdout = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', shell], env=env, check=True,
+                                capture_output=True, text=True).stdout
+        with open(env['GITHUB_OUTPUT'], encoding='utf-8') as fh:
+            return stdout, fh.read()
 
 
 class PrepStepTest(unittest.TestCase):
@@ -417,20 +424,42 @@ class PrepStepTest(unittest.TestCase):
         os.chmod(tool, 0o755)
 
     def test_the_prep_step_passes_the_checkout_and_its_reviewed_head_to_the_script(self):
-        os.makedirs(self.checkout)
-        output = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        make_checkout(self.checkout)
+        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
         self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=4\n", output)
-        self.assertNotIn('No git reads', output)
+        self.assertEqual(step_outputs, f'trail_checkout={self.checkout}\n')
+        self.assertNotIn('::warning', output)
+
+    def test_the_prep_step_reads_no_trail_through_an_enclosing_repository(self):
+        make_checkout(self.cortex)
+        os.makedirs(self.checkout)
+        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        self.assertIn(f'::warning title=No review trail::the checkout {self.checkout} is no repository of its own: '
+                      f'git reads the one at {self.cortex}, so the run records no round and the trail gets no row\n',
+                      output)
+        self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=\n", output)
+        self.assertEqual(step_outputs, 'trail_checkout=\n')
+
+    def test_the_prep_step_reads_no_trail_of_a_checkout_that_git_cannot_read(self):
+        os.makedirs(self.checkout)
+        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        self.assertIn(f'::warning title=No review trail::git cannot read the checkout {self.checkout}, '
+                      'so the run records no round and the trail gets no row\n', output)
+        self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=\n", output)
+        self.assertEqual(step_outputs, 'trail_checkout=\n')
 
     def test_the_prep_step_warns_when_the_pre_fetch_step_made_no_checkout(self):
-        output = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
         self.assertIn(f'::warning title=No git reads::the pre-fetch step made no checkout at {self.checkout}\n', output)
+        self.assertNotIn('No review trail', output)
         self.assertIn('checkout= ', output)
+        self.assertEqual(step_outputs, 'trail_checkout=\n')
 
     def test_the_prep_step_with_the_pre_fetch_of_the_checkout_turned_off_prints_no_warning(self):
-        output = run_prep_lines('', self.cortex, 'f' * 40)
-        self.assertNotIn('No git reads', output)
+        output, step_outputs = run_prep_lines('', self.cortex, 'f' * 40)
+        self.assertNotIn('::warning', output)
         self.assertIn('checkout= ', output)
+        self.assertEqual(step_outputs, 'trail_checkout=\n')
 
 
 if __name__ == '__main__':
