@@ -1,0 +1,122 @@
+name: Scheduled Incident Report
+description: >
+  Report the outcome of a scheduled workflow run through jahia-reporter. A failure opens a
+  GitHub incident issue in the calling repository and updates the incident spreadsheet; a
+  success reports with --forceSuccess, so no notification goes out. Replaces the
+  github-incident job each scheduled caller used to copy by hand.
+
+# The message precedence, from the github-incident job of the ai-bug-scoring caller:
+#   1. The first non-empty line of status_messages is the failure message.
+#   2. Without one, a called_result other than "success" means the called workflow failed
+#      before its own status steps ran, such as on a reference that does not resolve.
+#   3. Otherwise the run succeeded, and the report forces success.
+
+inputs:
+  incident_service:
+    description: 'Name of the service the incident belongs to, passed as --incidentService'
+    required: true
+  status_messages:
+    description: >
+      Status messages from the outputs of the called workflow, one per line, in priority
+      order (e.g. the select status, then the score status). The first non-empty line is
+      the failure message. All lines empty means no job reported a failure.
+    required: false
+    default: ''
+  called_result:
+    description: >
+      Result of the called or monitored job, as `needs.<job>.result`. Any value other than
+      "success", with no status message, reports that the run failed before a job reported
+      its status.
+    required: false
+    default: 'success'
+  success_message:
+    description: >
+      Message reported on success. Empty derives "<incident_service> workflow was
+      successful".
+    required: false
+    default: ''
+  github_token:
+    description: 'Token able to open the incident issue, passed as --githubToken'
+    required: true
+  google_spreadsheet_id:
+    description: >
+      Identifier of the incident Google spreadsheet, passed as --googleSpreadsheetId. The
+      spreadsheet row carries the assignee and the notification gate of the service, and
+      jahia-reporter exits without reporting when the id is empty, so an empty value fails
+      this action instead of ending in silence.
+    required: true
+  google_client_email:
+    description: 'Client email of the Google service account, passed as --googleClientEmail'
+    required: true
+  google_api_key:
+    description: 'Base64-encoded private key of the Google service account, passed as --googleApiKey'
+    required: true
+  source_url:
+    description: >
+      URL the incident links as its source. Empty derives the URL of the current run from
+      GITHUB_SERVER_URL, GITHUB_REPOSITORY and GITHUB_RUN_ID.
+    required: false
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Generate the status message of the run
+      shell: bash
+      # The messages are data: they reach the script through env, never spliced into it.
+      env:
+        STATUS_MESSAGES: ${{ inputs.status_messages }}
+        CALLED_RESULT: ${{ inputs.called_result }}
+        SUCCESS_MESSAGE: ${{ inputs.success_message }}
+        INCIDENT_SERVICE: ${{ inputs.incident_service }}
+      run: |
+        JR_FORCE_SUCCESS="--forceSuccess"
+        JR_MESSAGE="${SUCCESS_MESSAGE:-${INCIDENT_SERVICE} workflow was successful}"
+        FIRST_STATUS=""
+        while IFS= read -r LINE; do
+          if [[ -n "$LINE" ]]; then
+            FIRST_STATUS="$LINE"
+            break
+          fi
+        done <<< "$STATUS_MESSAGES"
+        if [[ -n "$FIRST_STATUS" ]]; then
+          JR_MESSAGE="$FIRST_STATUS"
+          JR_FORCE_SUCCESS=""
+        elif [[ "$CALLED_RESULT" != "success" ]]; then
+          # The called workflow ended without reporting a status: it failed before its own
+          # status steps ran, such as on a reference that does not resolve.
+          JR_MESSAGE="${INCIDENT_SERVICE}: the run failed before a job reported its status (${CALLED_RESULT})"
+          JR_FORCE_SUCCESS=""
+        fi
+        echo "JR_FORCE_SUCCESS=${JR_FORCE_SUCCESS}" >> "$GITHUB_ENV"
+        echo "JR_MESSAGE=${JR_MESSAGE}" >> "$GITHUB_ENV"
+
+    - name: Install jahia-reporter and report to GitHub incident
+      shell: bash
+      env:
+        JR_GITHUB_TOKEN: ${{ inputs.github_token }}
+        JR_GOOGLE_SPREADSHEET_ID: ${{ inputs.google_spreadsheet_id }}
+        JR_GOOGLE_CLIENT_EMAIL: ${{ inputs.google_client_email }}
+        JR_GOOGLE_API_KEY: ${{ inputs.google_api_key }}
+        JR_INCIDENT_SERVICE: ${{ inputs.incident_service }}
+        JR_SOURCE_URL: ${{ inputs.source_url }}
+      run: |
+        # GitHub does not enforce a required input of an action, and jahia-reporter exits 0
+        # with no report when the spreadsheet id or the token is empty: the silent gap this
+        # action exists to close, so an empty one fails the job loudly instead.
+        if [[ -z "$JR_GOOGLE_SPREADSHEET_ID" || -z "$JR_GITHUB_TOKEN" ]]; then
+          echo "::error title=Incident report not sent::github_token and google_spreadsheet_id must be non-empty — jahia-reporter reports nothing without them. Check the secrets of the calling repository."
+          exit 1
+        fi
+        npm install -g @jahia/jahia-reporter@latest
+        # JR_FORCE_SUCCESS stays unquoted: it is --forceSuccess or nothing.
+        jahia-reporter github:incident \
+          --incidentMessage="$JR_MESSAGE" $JR_FORCE_SUCCESS \
+          --githubToken="$JR_GITHUB_TOKEN" \
+          --githubRepository="$GITHUB_REPOSITORY" \
+          --googleSpreadsheetId="$JR_GOOGLE_SPREADSHEET_ID" \
+          --googleClientEmail="$JR_GOOGLE_CLIENT_EMAIL" \
+          --googleApiKey="$JR_GOOGLE_API_KEY" \
+          --googleUpdateState \
+          --incidentService="$JR_INCIDENT_SERVICE" \
+          --sourceUrl="${JR_SOURCE_URL:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"
