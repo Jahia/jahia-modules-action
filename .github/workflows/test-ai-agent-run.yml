@@ -1,0 +1,91 @@
+# Live test of the ai-agent-run composite action: dispatch it, and the run fails unless the
+# agent wrote the file the prompt names. The mTLS broker serves dispatch runs of this
+# repository, so the test runs here and not in a consumer. The checkout and the local
+# ./ai-agent-run reference follow the dispatched ref, so dispatching a branch tests the
+# branch's version of the action; the tunnel and the setup stay on the released @v2.
+name: Test ai-agent-run
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model the agent runs on (an opus/sonnet/haiku alias the LiteLLM gateway maps)"
+        type: string
+        required: false
+        default: "sonnet"
+      claude_code_version:
+        description: "Claude Code CLI version to install"
+        type: string
+        required: false
+        default: "stable"
+      cortex_ref:
+        description: "Git ref of the cortex harness to use"
+        type: string
+        required: false
+        default: "main"
+
+jobs:
+  agent:
+    name: Run a minimal agent through ai-agent-run
+    runs-on: [self-hosted, default]
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Open the mTLS tunnel to the LiteLLM gateway
+        uses: jahia/jahia-modules-action/mtls-tunnel@v2
+        with:
+          hosts: litellm-prod.int.jahia.com
+          ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
+          bastion: ${{ vars.INFRAJAHIA_MTLS_BASTION }}
+          server-name: ci-egress.jahia.com
+          audience: jahia-ci-egress
+          step-root: ${{ secrets.INFRAJAHIA_MTLS_STEP_ROOT }}
+          server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
+          canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
+
+      - name: Set up Claude Code and the cortex harness
+        id: setup
+        uses: jahia/jahia-modules-action/ai-agent-setup@v2
+        with:
+          claude_code_version: ${{ inputs.claude_code_version }}
+          anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
+          anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
+          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
+          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          cortex_ref: ${{ inputs.cortex_ref }}
+          cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
+          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+
+      - name: Run a minimal agent
+        id: run
+        uses: ./ai-agent-run
+        with:
+          prompt: "Write a haiku about scheduled CI agents to ${{ runner.temp }}/agent-run-test/haiku.md with the Write tool, then stop. Do nothing else."
+          allowed_tools: "Write(//${{ runner.temp }}/agent-run-test/**)"
+          model: ${{ inputs.model }}
+          cortex_path: ${{ steps.setup.outputs.cortex_path }}
+          log_dir: ${{ runner.temp }}/agent-run-test
+          job_timeout_minutes: 20
+
+      - name: The agent wrote the file
+        shell: bash
+        run: |
+          test -s "$RUNNER_TEMP/agent-run-test/haiku.md"
+          cat "$RUNNER_TEMP/agent-run-test/haiku.md"
+
+      - name: Upload the run logs to GitHub
+        if: always()
+        uses: jahia/jahia-modules-action/upload-artifact@v2
+        with:
+          destination: "github"
+          name: ai-agent-run-test-logs
+          path: ${{ runner.temp }}/agent-run-test
+          retention-days: 2
