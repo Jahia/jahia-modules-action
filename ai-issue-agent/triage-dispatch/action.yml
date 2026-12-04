@@ -23,7 +23,7 @@ inputs:
   timeout_job:
     description: 'timeout-minutes of the guard, in minutes. A dispatched session may not run longer than it, or the stale-lock rule reclaims its lock while it runs.'
     required: false
-    default: '65'
+    default: '75'
   model:
     description: 'Model of the inline path today, which a fallback keeps.'
     required: false

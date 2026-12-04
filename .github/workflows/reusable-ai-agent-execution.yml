@@ -242,7 +242,24 @@ jobs:
       id-token: write
       contents: read
     steps:
+      # The guard checked the request before dispatching, but one request can dispatch twice:
+      # requesting the AI reviewer fires one review_requested event for the account and one
+      # for its team, each run passes the guard, and the concurrency group above serializes
+      # them. Re-read the request here, where the twin that ran first has had its effect: a
+      # submitted review fulfils the request, so the second run reviews nothing, and a
+      # request withdrawn during the wait is honoured the same way. Every later step keeps
+      # `success()`, because an `if` of its own discards that default.
+      - name: Check the review request is still pending
+        id: pending
+        uses: jahia/jahia-modules-action/ai-pr-review/check-request@v2
+        with:
+          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          pr_number: ${{ needs.plan.outputs.origin_number }}
+          reviewer: ${{ inputs.agent_login }}
+          reviewer_team: engineering-ai
+
       - name: Open the mTLS tunnel to internal Jahia services
+        if: success() && steps.pending.outputs.eligible == 'true'
         uses: jahia/jahia-modules-action/mtls-tunnel@v2
         with:
           hosts: ${{ inputs.tunnel_hosts }}
@@ -255,6 +272,7 @@ jobs:
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
       - name: Set up Claude Code and the cortex harness
+        if: success() && steps.pending.outputs.eligible == 'true'
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
@@ -273,6 +291,7 @@ jobs:
 
       # Same sticky header as the caller's guard, so this rewrites its comment in place.
       - name: Update the status comment — review in progress
+        if: success() && steps.pending.outputs.eligible == 'true'
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         with:
           GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -282,6 +301,7 @@ jobs:
             🤖 Review in progress — follow the [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}); this comment will be replaced by the review.
 
       - name: Review the pull request
+        if: success() && steps.pending.outputs.eligible == 'true'
         id: review
         uses: jahia/jahia-modules-action/ai-pr-review@v2
         with:
@@ -317,7 +337,7 @@ jobs:
           ssh-key: ${{ secrets.BASTION_SSH_PRIVATE_KEY_JAHIACI }}
 
       - name: Delete the status comment — the review replaces it
-        if: success()
+        if: success() && steps.pending.outputs.eligible == 'true'
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         with:
           GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -326,6 +346,35 @@ jobs:
           delete: true
 
       # cancelled() too: a job timeout or a cancelled run is neither success() nor failure().
+      # A failed run submits no review, so the review request would stay pending — and a
+      # pending request can block the merge of the pull request. Withdraw it, as
+      # ai-pr-review/clear does: best-effort, because the failure note below must still be
+      # written when GitHub refuses the withdrawal. The team is the one the guard accepts
+      # a request of (reusable-ai-request.yml), withdrawn alone when it is not requested.
+      - name: Withdraw the review request — the run failed
+        if: failure() || cancelled()
+        uses: actions/github-script@v9
+        env:
+          REVIEWER: ${{ inputs.agent_login }}
+          PR_NUMBER: ${{ needs.plan.outputs.origin_number }}
+        with:
+          github-token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          script: |
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/')
+            const pull_number = Number(process.env.PR_NUMBER)
+            try {
+              await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number,
+                reviewers: [process.env.REVIEWER], team_reviewers: ['engineering-ai'] })
+              core.info(`withdrew the review request of ${process.env.REVIEWER} and of team engineering-ai`)
+            } catch (e) {
+              core.info(`withdrawal with the team refused (${e.message}) — withdrawing the reviewer alone`)
+              try {
+                await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number,
+                  reviewers: [process.env.REVIEWER] })
+                core.info(`withdrew the review request of ${process.env.REVIEWER}`)
+              } catch (e2) { core.warning(`no review request withdrawn: ${e2.message}`) }
+            }
+
       - name: Replace the status comment with a failure note
         if: failure() || cancelled()
         uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
@@ -334,4 +383,4 @@ jobs:
           header: ai-pr-review-status
           number: ${{ needs.plan.outputs.origin_number }}
           message: |
-            ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the request stays pending. Re-request a review from this account to retry; the run's `ai-pr-review-logs` artifact has the detail.
+            ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the run's `ai-pr-review-logs` artifact has the detail. `${{ inputs.agent_login }}` was removed as a reviewer so the pending request does not block this pull request; add it back as a reviewer at any time to run the review again.

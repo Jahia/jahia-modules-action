@@ -30,7 +30,7 @@ inputs:
   job_timeout_minutes:
     description: 'The timeout-minutes of the job running this action. The agent is stopped a few minutes BEFORE it, by this action, so the trace, the transcript and the logs artifact are still produced — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators.'
     required: false
-    default: '65'
+    default: '75'
   status_comment_marker:
     description: 'Hidden marker of the PR status comment this run keeps rewriting with its progress (elapsed time, tool calls, last activity) while the agent works. The updates are written by a small Node sidecar (src/status-comment.mjs) reading the stream file the narrator tees to disk — no model call, so they cost no tokens — and are best-effort: a failing GitHub API never fails the review. Empty (the default) disables them; the calling workflow passes the marker of the sticky comment it posted, and every rewrite preserves it so the workflow still finds the comment afterwards.'
     required: false
@@ -227,7 +227,7 @@ runs:
         # bodies before the shell sees them, so even one in a comment is evaluated.)
         RESERVE_MINUTES=5
         case "$JOB_TIMEOUT_MINUTES" in
-          ''|*[!0-9]*|0) echo "::warning::job_timeout_minutes='$JOB_TIMEOUT_MINUTES' is not a positive integer, falling back to 65"; JOB_TIMEOUT_MINUTES=65 ;;
+          ''|*[!0-9]*|0) echo "::warning::job_timeout_minutes='$JOB_TIMEOUT_MINUTES' is not a positive integer, falling back to 75"; JOB_TIMEOUT_MINUTES=75 ;;
         esac
         TIMEOUT_MINUTES=$((JOB_TIMEOUT_MINUTES - RESERVE_MINUTES))
         if [ "$TIMEOUT_MINUTES" -lt 1 ]; then
@@ -293,11 +293,19 @@ runs:
         # the agent: a refusal tells the agent nothing it can act on, so the tally is only ever
         # useful to the humans who decide what the NEXT allowlist carries.
         python3 "$GITHUB_ACTION_PATH/src/denied-calls.py" "$STREAM_FILE" "$LOG_DIR/denied-calls.md" --label "$PR_KEY"
-        # 124/137: `timeout` stopped the agent. It had not finished reviewing — that is a budget
-        # problem, not a broken run, so say so and fail the step (the logs are already collected).
+        # 124/137: `timeout` stopped the agent. The agent renders the review file before it
+        # posts the trail, so a run cut at the budget may already hold the whole review:
+        # delivering it is this action's duty, so the submit step below posts it and the
+        # run succeeds with a warning. Without one, the budget cut a review nothing can
+        # recover — that is a budget problem, not a broken run, so say so and fail the
+        # step (the logs are already collected).
         if [ "$EXIT_CODE" -eq 124 ] || [ "$EXIT_CODE" -eq 137 ]; then
-          echo "::error title=AI review timed out::The agent was stopped after ${TIMEOUT_MINUTES}m without delivering a review. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log). Re-request the review to retry. The triage of the request sets this budget, up to the timeout_job of reusable-ai-request.yml."
-          exit 1
+          if [ -s "$LOG_DIR/reviews/pr-$PR_KEY.review.json" ]; then
+            echo "::warning title=AI review cut short::The agent was stopped at its ${TIMEOUT_MINUTES}m budget after rendering the review, and the run submits what it rendered. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log)."
+          else
+            echo "::error title=AI review timed out::The agent was stopped after ${TIMEOUT_MINUTES}m without delivering a review. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log). Re-request the review to retry. The triage of the request sets this budget, up to the timeout_job of reusable-ai-request.yml."
+            exit 1
+          fi
         fi
         if [ "$EXIT_CODE" -ne 0 ]; then
           echo "::warning::Agent exited with code $EXIT_CODE — the review request stays pending; re-run this workflow or re-request the review to retry"
