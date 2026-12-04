@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ''
   allowed_tools:
-    description: 'Claude Code --allowedTools value: everything the agent may use, named explicitly. A leading // makes a path rule absolute, e.g. Write(//$RUNNER_TEMP/out/**).'
+    description: 'Claude Code --allowedTools value: everything the agent may use, named explicitly. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Write(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches.'
     required: true
   disallowed_tools:
     description: 'Claude Code --disallowedTools value. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag.'

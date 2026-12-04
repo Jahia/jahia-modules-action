@@ -98,7 +98,8 @@ jobs:
           MY_SERVICE_TOKEN: ${{ secrets.MY_SERVICE_TOKEN }}
         with:
           prompt_file: .github/prompts/my-duty.md
-          allowed_tools: 'Skill,Read,Grep,Write(//${{ runner.temp }}/my-duty-logs/**)'
+          # runner.temp is absolute: the single leading / renders the // of an absolute rule.
+          allowed_tools: 'Skill,Read,Grep,Write(/${{ runner.temp }}/my-duty-logs/**)'
           model: sonnet
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/my-duty-logs
