@@ -40,22 +40,17 @@ inputs:
     required: true
   google_spreadsheet_id:
     description: >
-      Identifier of the incident Google spreadsheet, passed as --googleSpreadsheetId. Empty
-      skips the spreadsheet: the report then only opens or closes the incident issue.
-    required: false
-    default: ''
+      Identifier of the incident Google spreadsheet, passed as --googleSpreadsheetId. The
+      spreadsheet row carries the assignee and the notification gate of the service, and
+      jahia-reporter exits without reporting when the id is empty, so an empty value fails
+      this action instead of ending in silence.
+    required: true
   google_client_email:
     description: 'Client email of the Google service account, passed as --googleClientEmail'
-    required: false
-    default: ''
+    required: true
   google_api_key:
     description: 'Base64-encoded private key of the Google service account, passed as --googleApiKey'
-    required: false
-    default: ''
-  dry_run:
-    description: 'Pass --dryRun to jahia-reporter: print the report instead of sending it'
-    required: false
-    default: 'false'
+    required: true
   source_url:
     description: >
       URL the incident links as its source. Empty derives the URL of the current run from
@@ -105,26 +100,23 @@ runs:
         JR_GOOGLE_API_KEY: ${{ inputs.google_api_key }}
         JR_INCIDENT_SERVICE: ${{ inputs.incident_service }}
         JR_SOURCE_URL: ${{ inputs.source_url }}
-        JR_DRY_RUN: ${{ inputs.dry_run }}
       run: |
+        # GitHub does not enforce a required input of an action, and jahia-reporter exits 0
+        # with no report when the spreadsheet id or the token is empty: the silent gap this
+        # action exists to close, so an empty one fails the job loudly instead.
+        if [[ -z "$JR_GOOGLE_SPREADSHEET_ID" || -z "$JR_GITHUB_TOKEN" ]]; then
+          echo "::error title=Incident report not sent::github_token and google_spreadsheet_id must be non-empty — jahia-reporter reports nothing without them. Check the secrets of the calling repository."
+          exit 1
+        fi
         npm install -g @jahia/jahia-reporter@latest
-        # The spreadsheet flags travel together: without a spreadsheet id, the report opens
-        # or closes the incident issue and touches no spreadsheet.
-        EXTRA_FLAGS=()
-        if [[ -n "$JR_GOOGLE_SPREADSHEET_ID" ]]; then
-          EXTRA_FLAGS+=(--googleSpreadsheetId="$JR_GOOGLE_SPREADSHEET_ID")
-          EXTRA_FLAGS+=(--googleClientEmail="$JR_GOOGLE_CLIENT_EMAIL")
-          EXTRA_FLAGS+=(--googleApiKey="$JR_GOOGLE_API_KEY")
-          EXTRA_FLAGS+=(--googleUpdateState)
-        fi
-        if [[ "$JR_DRY_RUN" == "true" ]]; then
-          EXTRA_FLAGS+=(--dryRun)
-        fi
         # JR_FORCE_SUCCESS stays unquoted: it is --forceSuccess or nothing.
         jahia-reporter github:incident \
           --incidentMessage="$JR_MESSAGE" $JR_FORCE_SUCCESS \
           --githubToken="$JR_GITHUB_TOKEN" \
           --githubRepository="$GITHUB_REPOSITORY" \
+          --googleSpreadsheetId="$JR_GOOGLE_SPREADSHEET_ID" \
+          --googleClientEmail="$JR_GOOGLE_CLIENT_EMAIL" \
+          --googleApiKey="$JR_GOOGLE_API_KEY" \
+          --googleUpdateState \
           --incidentService="$JR_INCIDENT_SERVICE" \
-          --sourceUrl="${JR_SOURCE_URL:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}" \
-          "${EXTRA_FLAGS[@]}"
+          --sourceUrl="${JR_SOURCE_URL:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"

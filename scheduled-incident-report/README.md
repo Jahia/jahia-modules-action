@@ -33,10 +33,11 @@ In priority order:
 | `called_result` | no | `success` | Result of the called or monitored job, as `needs.<job>.result` |
 | `success_message` | no | `''` | Message reported on success. Empty derives `<incident_service> workflow was successful` |
 | `github_token` | yes | — | Token able to open the incident issue, passed as `--githubToken` |
-| `google_spreadsheet_id` | no | `''` | Identifier of the incident Google spreadsheet. Empty skips the spreadsheet: the report then only opens or closes the incident issue |
-| `google_client_email` | no | `''` | Client email of the Google service account |
-| `google_api_key` | no | `''` | Base64-encoded private key of the Google service account |
-| `dry_run` | no | `false` | Pass `--dryRun` to jahia-reporter: print the report instead of sending it |
+| `google_spreadsheet_id` | yes | — | Identifier of the incident Google spreadsheet, whose service row carries the assignee and the notification gate |
+| `google_client_email` | yes | — | Client email of the Google service account |
+| `google_api_key` | yes | — | Base64-encoded private key of the Google service account |
+
+jahia-reporter exits 0 with no report when the spreadsheet id or the token is empty — the silent gap this action exists to close — so the action fails the job loudly on an empty `github_token` or `google_spreadsheet_id` instead of letting a missing secret end in silence.
 | `source_url` | no | `''` | URL the incident links as its source. Empty derives the URL of the current run |
 
 ## Example
