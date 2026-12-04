@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ''
   allowed_tools:
-    description: 'Claude Code --allowedTools value: everything the agent may use, named explicitly. A leading // makes a path rule absolute, e.g. Write(//$RUNNER_TEMP/out/**).'
+    description: 'Claude Code --allowedTools value: everything the agent may use, named explicitly. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Write(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches.'
     required: true
   disallowed_tools:
     description: 'Claude Code --disallowedTools value. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag.'
@@ -34,6 +34,10 @@ inputs:
     description: 'The timeout-minutes of the job running this action. When set, the agent is stopped a few minutes BEFORE it, by this action, so the stream and the logs survive and the caller''s artifact upload still runs — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators. Empty runs the agent with no budget of its own.'
     required: false
     default: ''
+  progress:
+    description: 'Print one line per stream event to the job log while the agent runs: the text the agent says, each tool it reaches for, and the closing result line. Tool results are never printed, so what the agent reads back stays out of the job log. false keeps the step quiet; either way the full stream lands in log_dir.'
+    required: false
+    default: 'true'
   debug:
     description: 'Run the Claude Code CLI with --debug-file: its debug log lands in agent.debug.log inside log_dir. --debug alone writes it to the config folder of Claude Code, outside the artifact.'
     required: false
@@ -94,6 +98,7 @@ runs:
         PERMISSION_MODE: ${{ inputs.permission_mode }}
         JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
         CLAUDE_DEBUG: ${{ inputs.debug }}
+        PROGRESS: ${{ inputs.progress }}
         LOG_DIR: ${{ steps.prep.outputs.log_dir }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
@@ -126,9 +131,37 @@ runs:
           echo "Agent budget: ${TIMEOUT_MINUTES}m of wall clock, model: ${AGENT_MODEL:-CLI default}"
         fi
         STREAM_FILE="$LOG_DIR/agent.stream.jsonl"
+        # One line per stream event, so the job log shows the agent moving: what it says, which
+        # tool it reaches for, and the closing result. Tool results are never printed: the
+        # stream has them, and the job log must not carry what the agent reads back. Progress is
+        # best-effort and never the reason a run dies: a filter that fails, or a runner with no
+        # jq, falls back to consuming the pipe in silence.
+        progress() {
+          if [ "$PROGRESS" = "true" ] && command -v jq >/dev/null 2>&1; then
+            jq -Rr --unbuffered '
+              fromjson? |
+              if .type == "assistant" then
+                .message.content[]? |
+                if .type == "tool_use" then "[agent] → \(.name) \(.input | tojson | .[0:160])"
+                elif .type == "text" then (.text | split("\n") | map(select(length > 0)) | .[]? | "[agent] \(.[0:300])")
+                else empty end
+              elif .type == "result" then
+                "[agent] done: \(.subtype // "result"), \(.num_turns // "?") turns in \(((.duration_ms // 0) / 60000 * 10 | floor) / 10)m"
+              else empty end' || cat > /dev/null
+          else
+            if [ "$PROGRESS" = "true" ]; then
+              echo "::notice title=No progress lines::jq is not on this runner, so the job log stays quiet; the full stream still lands in log_dir"
+            fi
+            cat > /dev/null
+          fi
+        }
         EXIT_CODE=0
         # --add-dir: log_dir lives outside the cortex working directory, and Claude Code
         # refuses writes outside its sanctioned directories (result files may land there).
+        # PIPESTATUS[0] keeps the agent's own exit code: tee and the progress filter never
+        # decide this step's outcome, and set +e keeps a failing pipeline from ending the
+        # script before that code is read.
+        set +e
         "${TIMEOUT_PREFIX[@]}" claude -p "$(cat "$LOG_DIR/agent.prompt.md")" \
           --allowedTools "$ALLOWED_TOOLS" \
           ${DISALLOWED_TOOLS:+--disallowedTools "$DISALLOWED_TOOLS"} \
@@ -136,7 +169,9 @@ runs:
           --permission-mode "$PERMISSION_MODE" \
           --output-format stream-json \
           --verbose ${DEBUG_FILE:+--debug-file "$DEBUG_FILE"} $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
-          > "$STREAM_FILE" 2> "$LOG_DIR/agent.stderr.log" || EXIT_CODE=$?
+          2> "$LOG_DIR/agent.stderr.log" | tee "$STREAM_FILE" | progress
+        EXIT_CODE=${PIPESTATUS[0]}
+        set -e
         # ai-agent-setup sets CORTEX_MASK_MOD_DIR. The init event lists a mod of --plugin-dir as
         # <name>@inline once Claude Code loads it, and the anchor reads that event alone, because
         # a tool input of the model can contain the same text.

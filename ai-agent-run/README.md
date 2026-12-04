@@ -35,6 +35,10 @@ building, posting, verification) this generic runner deliberately does not.
    ```
 
    The stream lands in `log_dir/agent.stream.jsonl`, stderr in `log_dir/agent.stderr.log`.
+   While it runs, one line per stream event goes to the job log — the text the agent says and
+   each tool it reaches for — so a watcher sees the agent moving. Tool results are never
+   printed. `progress: false` keeps the step quiet, and a runner without `jq` just loses the
+   lines, never the run.
 3. Warns when the stream's init event names no `cortex-secret-mask` mod: the session then ran
    with no secret mask, or died before its init event.
 4. Propagates the agent's exit code, with the last stderr lines on failure.
@@ -68,6 +72,7 @@ nothing here.
 | `log_dir` | yes | — | Directory for `agent.prompt.md`, `agent.stream.jsonl`, `agent.stderr.log` (created, passed as `--add-dir`) — upload it as an artifact |
 | `permission_mode` | no | `dontAsk` | `--permission-mode` value; headless runs keep `dontAsk` |
 | `job_timeout_minutes` | no | `''` | The calling job's `timeout-minutes`, unchanged; see [Timeout](#timeout) |
+| `progress` | no | `true` | One line per stream event in the job log while the agent runs; tool results stay out. `false` keeps the step quiet |
 | `debug` | no | `false` | Adds `--debug-file`: the debug log lands in `log_dir/agent.debug.log` |
 
 ## Outputs
@@ -93,7 +98,8 @@ jobs:
           MY_SERVICE_TOKEN: ${{ secrets.MY_SERVICE_TOKEN }}
         with:
           prompt_file: .github/prompts/my-duty.md
-          allowed_tools: 'Skill,Read,Grep,Write(//${{ runner.temp }}/my-duty-logs/**)'
+          # runner.temp is absolute: the single leading / renders the // of an absolute rule.
+          allowed_tools: 'Skill,Read,Grep,Write(/${{ runner.temp }}/my-duty-logs/**)'
           model: sonnet
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/my-duty-logs
