@@ -36,16 +36,16 @@ In priority order:
 | `google_spreadsheet_id` | yes | — | Identifier of the incident Google spreadsheet, whose service row carries the assignee and the notification gate |
 | `google_client_email` | yes | — | Client email of the Google service account |
 | `google_api_key` | yes | — | Base64-encoded private key of the Google service account |
+| `source_url` | no | `''` | URL the incident links as its source. Empty derives the URL of the current run |
 
 jahia-reporter exits 0 with no report when the spreadsheet id or the token is empty — the silent gap this action exists to close — so the action fails the job loudly on an empty `github_token` or `google_spreadsheet_id` instead of letting a missing secret end in silence.
-| `source_url` | no | `''` | URL the incident links as its source. Empty derives the URL of the current run |
 
 ## Example
 
 ```yaml
 jobs:
   score:
-    uses: Jahia/jahia-modules-action/.github/workflows/ai-bug-scoring.yml@v2
+    uses: Jahia/jahia-modules-action/.github/workflows/reusable-ai-bug-scoring.yml@v2
     secrets: inherit
 
   github-incident:
