@@ -5,7 +5,13 @@
          xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
     <description>The rules that the static-analysis action applies to the Java lines that a pull request adds.</description>
 
-    <rule ref="category/java/errorprone.xml/CloseResource"/>
+    <rule ref="category/java/errorprone.xml/CloseResource">
+        <properties>
+            <!-- Closeable covers a stream, a reader and a channel. The default, AutoCloseable, also covers an
+                 ExecutorService since Java 19, which a module shuts down instead of closing. -->
+            <property name="types" value="java.io.Closeable,java.sql.Connection,java.sql.Statement,java.sql.ResultSet"/>
+        </properties>
+    </rule>
     <rule ref="category/java/bestpractices.xml/UseTryWithResources"/>
     <rule ref="category/java/codestyle.xml/UnnecessaryFullyQualifiedName"/>
 </ruleset>

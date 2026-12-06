@@ -26,6 +26,14 @@ on:
             type: number
             default: 18
             description: "DEPRECATED and ignored when the module has a mise.toml — declare node there instead."
+        static_analysis_skip_lint_java:
+            type: boolean
+            default: true
+            description: "Skip the lint of the Java lines that a pull request adds. Set it to false to turn the lint on."
+        static_analysis_skip_added_libraries:
+            type: boolean
+            default: true
+            description: "Skip the check that refuses a JAR, a minified JavaScript file or a vendor/ folder that a pull request adds. Set it to false to turn the check on."
         build_instance_type:
             type: string
             default: "ubuntu-latest"
@@ -145,6 +153,8 @@ jobs:
           with:
             node_version: ${{ inputs.static_analysis_node_version }}
             auditci_level: ${{ inputs.static_analysis_auditci_level }}
+            skip_lint_java: ${{ inputs.static_analysis_skip_lint_java }}
+            skip_added_libraries: ${{ inputs.static_analysis_skip_added_libraries }}
     
     build:
         runs-on: ${{ inputs.build_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.build_instance_type == 'ubuntu-latest' && fromJSON('["self-hosted", "small"]') || inputs.build_instance_type == 'ubuntu-slim' && fromJSON('["self-hosted", "slim"]') || inputs.build_instance_type }}

@@ -52,24 +52,44 @@ run() {
 }
 
 # The base: a Java file that breaks every rule, which a pull request inherits and never fails on.
+# %b turns the "\\" of the escape into one backslash.
 mkdir -p "$REPO/src/main/java/org/jahia/test" "$REPO/lib"
 JAVA="$REPO/src/main/java/org/jahia/test/Legacy.java"
-printf '%s\n' \
+printf '%b\n' \
   'package org.jahia.test;' \
   '' \
   'import java.io.FileInputStream;' \
   '' \
   'public class Legacy {' \
+  '    String escaped = "caf\\u00e9";' \
   '    void legacy() throws Exception {' \
   '        java.io.FileInputStream in = new java.io.FileInputStream("a");' \
   '        in.read();' \
+  '    }' \
+  '    void closeInFinally() throws Exception {' \
+  '        FileInputStream in = new FileInputStream("c");' \
+  '        try {' \
+  '            in.read();' \
+  '        } finally {' \
+  '            in.close();' \
+  '        }' \
   '    }' \
   '}' > "$JAVA"
 printf 'existing' > "$REPO/lib/existing.jar"
 commit base
 BASE="$(git -C "$REPO" rev-parse HEAD)"
 
-# A pull request that adds one line for each rule. %b turns the "\\" of the escape into one backslash.
+# A pull request that adds a copy of the base file: each line is new, so each rule fails on the base lines.
+git -C "$REPO" checkout -q -b copies-legacy "$BASE"
+sed 's/class Legacy/class LegacyCopy/' "$JAVA" > "$REPO/src/main/java/org/jahia/test/LegacyCopy.java"
+commit copies-legacy
+run bash "$ACTION/java-lint/lint-java.sh" "$REPO" "$BASE" HEAD "$WORK/tools"
+expect "lint-java fails on each rule that the base file breaks, in a new file" 1 "$STATUS" "$OUTPUT" \
+  "LegacyCopy.java,line=6,title=AvoidEscapedUnicodeCharacters" "LegacyCopy.java,line=8,title=CloseResource" \
+  "LegacyCopy.java,line=8,title=UnnecessaryFullyQualifiedName" "LegacyCopy.java,line=13,title=UseTryWithResources" \
+  -- "Legacy.java,"
+
+# A pull request that adds one line for each rule to the base file.
 git -C "$REPO" checkout -q -b breaks-rules "$BASE"
 printf '%b\n' \
   'class Added {' \
@@ -89,14 +109,22 @@ printf '%b\n' \
   '}' >> "$JAVA"
 commit breaks-rules
 run bash "$ACTION/java-lint/lint-java.sh" "$REPO" "$BASE" HEAD "$WORK/tools"
-expect "lint-java fails on each rule of a line that the pull request adds" 1 "$STATUS" "$OUTPUT" \
-  "line=12,title=AvoidEscapedUnicodeCharacters" "line=14,title=CloseResource" \
-  "line=14,title=UnnecessaryFullyQualifiedName" "line=19,title=UseTryWithResources" \
-  -- "line=7,"
+expect "lint-java fails on each rule of a line that the pull request adds, and on no line of the base" 1 "$STATUS" "$OUTPUT" \
+  "line=21,title=AvoidEscapedUnicodeCharacters" "line=23,title=CloseResource" \
+  "line=23,title=UnnecessaryFullyQualifiedName" "line=28,title=UseTryWithResources" \
+  -- "line=6," "line=8," "line=13,"
 
-# A pull request that adds a clean line to the file that breaks the rules.
+# A pull request that adds clean lines to the file that breaks the rules. An executor is AutoCloseable
+# since Java 19, and a module shuts it down instead of closing it.
 git -C "$REPO" checkout -q -b clean-line "$BASE"
-printf '%s\n' 'class Clean {' '    int answer() { return 42; }' '}' >> "$JAVA"
+printf '%s\n' \
+  'class Clean {' \
+  '    int answer() { return 42; }' \
+  '    void run() {' \
+  '        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();' \
+  '        pool.shutdown();' \
+  '    }' \
+  '}' >> "$JAVA"
 commit clean-line
 run bash "$ACTION/java-lint/lint-java.sh" "$REPO" "$BASE" HEAD "$WORK/tools"
 expect "lint-java passes on a clean line of a file that breaks the rules" 0 "$STATUS" "$OUTPUT" -- "::error"
@@ -135,6 +163,23 @@ expect "check-added-libraries passes on a JAR of a test folder" 0 "$STATUS" "$OU
 run bash "$ACTION/check-added-libraries.sh" "$REPO" "$BASE" HEAD ./e2e/
 expect "check-added-libraries reads the folder of the end-to-end tests from its argument" 1 "$STATUS" "$OUTPUT" \
   "file=tests/cypress/fixtures/module.jar," -- "file=src/test/resources/fixture.jar,"
+
+# A base that the repository does not hold, as after a force-push of the base branch.
+MISSING=0000000000000000000000000000000000000001
+run bash "$ACTION/check-added-libraries.sh" "$REPO" "$MISSING" HEAD
+expect "check-added-libraries fails when git cannot read the range" 128 "$STATUS" "$OUTPUT" -- "adds no JAR"
+run bash "$ACTION/java-lint/lint-java.sh" "$REPO" "$MISSING" HEAD "$WORK/tools"
+expect "lint-java fails when git cannot read the range" 128 "$STATUS" "$OUTPUT" -- "adds no Java line"
+
+# A pull request that adds a file that neither tool can parse, then a file that Checkstyle reads after it.
+git -C "$REPO" checkout -q -b unparsable "$BASE"
+printf '%s\n' 'class Broken {' '    void open( {' '}' > "$REPO/src/main/java/org/jahia/test/ABroken.java"
+printf '%b\n' 'class Escaped {' '    String escaped = "caf\\u00e9";' '}' > "$REPO/src/main/java/org/jahia/test/ZEscaped.java"
+commit unparsable
+run bash "$ACTION/java-lint/lint-java.sh" "$REPO" "$BASE" HEAD "$WORK/tools"
+expect "lint-java fails on a file that a tool cannot parse, and checks the files after it" 1 "$STATUS" "$OUTPUT" \
+  "ABroken.java,title=PMD::" "ABroken.java,title=Checkstyle::" \
+  "ZEscaped.java,line=2,title=AvoidEscapedUnicodeCharacters"
 
 if [ "$FAILURES" -gt 0 ]; then
   echo "$FAILURES test(s) failed"

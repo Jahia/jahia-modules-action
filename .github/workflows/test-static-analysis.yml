@@ -25,3 +25,25 @@ jobs:
       - name: Test the checks on pull requests built in a scratch repository
         shell: bash
         run: bash static-analysis/tests/test-checks.sh
+
+  # The action itself on this pull request, with the checks of a pull request on and off.
+  action:
+    runs-on: [self-hosted, slim]
+    strategy:
+      matrix:
+        skip: ['true', 'false']
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run the action with skip_lint_java and skip_added_libraries set to ${{ matrix.skip }}
+        uses: ./static-analysis
+        with:
+          skip_lint_modules: true
+          skip_lint_tests: true
+          skip_vulns_modules: true
+          skip_lint_java: ${{ matrix.skip }}
+          skip_added_libraries: ${{ matrix.skip }}
+      - name: Check that the action removed the checkout of the pull request history
+        shell: bash
+        run: test ! -e .static-analysis

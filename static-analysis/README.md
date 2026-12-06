@@ -1,13 +1,13 @@
 # Static Analysis
 
-Lints the JavaScript of a module and of its tests, and runs `audit-ci` on both. On a pull request event, the action also checks the changes of the pull request:
+Lints the JavaScript of a module and of its tests, and runs `audit-ci` on both. On a pull request event, the action can also check the changes of the pull request. Each of these checks is off by default, and its input turns it on:
 
-- It lints the Java lines that the pull request adds.
-- It fails when the pull request adds a JAR, a minified JavaScript file or a file under a `vendor/` folder.
+- `skip_lint_java: false` lints the Java lines that the pull request adds.
+- `skip_added_libraries: false` fails the pull request when it adds a JAR, a minified JavaScript file or a file under a `vendor/` folder.
 
 ## Usage
 
-The `Reusable Workflow (On Code Change)` workflow runs the action, so a repository that calls that workflow needs nothing else. To call the action from another workflow, check the module out first:
+The `Reusable Workflow (On Code Change)` workflow runs the action, so a repository that calls that workflow needs nothing else. Its inputs `static_analysis_skip_lint_java` and `static_analysis_skip_added_libraries` pass `skip_lint_java` and `skip_added_libraries` to the action. To call the action from another workflow, check the module out first:
 
 ```yaml
     steps:
@@ -23,8 +23,8 @@ Each step has an input that skips it:
 | `skip_lint_tests` | `false` | The lint of the JavaScript of the tests |
 | `skip_vulns_modules` | `false` | `audit-ci` on the module |
 | `skip_vulns_tests` | `true` | `audit-ci` on the tests |
-| `skip_lint_java` | `false` | The lint of the Java lines that a pull request adds |
-| `skip_added_libraries` | `false` | The check of the libraries that a pull request adds |
+| `skip_lint_java` | `true` | The lint of the Java lines that a pull request adds |
+| `skip_added_libraries` | `true` | The check of the libraries that a pull request adds |
 
 ## The checks of a pull request
 
@@ -41,7 +41,9 @@ The step runs PMD and Checkstyle on the Java files that the pull request adds or
 | PMD | [`UnnecessaryFullyQualifiedName`](https://docs.pmd-code.org/latest/pmd_rules_java_codestyle.html#unnecessaryfullyqualifiedname) | A fully qualified name for a type that the file can name short |
 | Checkstyle | [`AvoidEscapedUnicodeCharacters`](https://checkstyle.org/checks/misc/avoidescapedunicodecharacters.html) | A `\uXXXX` escape in a string or a character literal |
 
-[`java-lint/pmd-ruleset.xml`](java-lint/pmd-ruleset.xml) and [`java-lint/checkstyle.xml`](java-lint/checkstyle.xml) hold the configuration. PMD reads the source files only, without the classpath of the module, so `CloseResource` finds a resource whose type the JDK declares.
+[`java-lint/pmd-ruleset.xml`](java-lint/pmd-ruleset.xml) and [`java-lint/checkstyle.xml`](java-lint/checkstyle.xml) hold the configuration. PMD reads the source files only, without the classpath of the module, so `CloseResource` finds a resource whose type the JDK declares. `CloseResource` checks a `java.io.Closeable` and the JDBC types `Connection`, `Statement` and `ResultSet`. Its default type, `AutoCloseable`, also covers an `ExecutorService` since Java 19, and a module shuts an executor down instead of closing it.
+
+A file that PMD or Checkstyle cannot parse fails the step, because the rules of that tool did not check the file.
 
 The step runs on Java 21, which `actions/setup-java` installs, because Checkstyle 14 needs it. It downloads the jars of [`java-lint/tools.txt`](java-lint/tools.txt) from Maven Central and from the release page of Checkstyle, and it checks the SHA-256 of each jar. A pull request that changes no Java file installs nothing.
 

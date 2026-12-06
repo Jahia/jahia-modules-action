@@ -4,6 +4,9 @@
 <module name="Checker">
     <property name="severity" value="warning"/>
     <module name="TreeWalker">
+        <!-- A file that Checkstyle cannot parse is reported as an error, and the audit goes on with the next file. -->
+        <property name="skipFileOnJavaParseException" value="true"/>
+        <property name="javaParseExceptionSeverity" value="error"/>
         <module name="AvoidEscapedUnicodeCharacters"/>
     </module>
 </module>
