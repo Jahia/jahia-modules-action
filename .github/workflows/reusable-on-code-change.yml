@@ -34,6 +34,10 @@ on:
             type: boolean
             default: true
             description: "Skip the check that refuses a JAR, a minified JavaScript file or a vendor/ folder that a pull request adds. Set it to false to turn the check on."
+        static_analysis_tests_path:
+            type: string
+            default: "tests/"
+            description: "Folder of the end-to-end tests, relative to the repository. static-analysis installs and lints it, and the check of the added libraries skips it."
         build_instance_type:
             type: string
             default: "ubuntu-latest"
@@ -155,6 +159,7 @@ jobs:
             auditci_level: ${{ inputs.static_analysis_auditci_level }}
             skip_lint_java: ${{ inputs.static_analysis_skip_lint_java }}
             skip_added_libraries: ${{ inputs.static_analysis_skip_added_libraries }}
+            tests_path: ${{ inputs.static_analysis_tests_path }}
     
     build:
         runs-on: ${{ inputs.build_instance_type == 'self-hosted' && fromJSON('["self-hosted", "default"]') || inputs.build_instance_type == 'ubuntu-latest' && fromJSON('["self-hosted", "small"]') || inputs.build_instance_type == 'ubuntu-slim' && fromJSON('["self-hosted", "slim"]') || inputs.build_instance_type }}

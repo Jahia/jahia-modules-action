@@ -7,7 +7,7 @@ Lints the JavaScript of a module and of its tests, and runs `audit-ci` on both. 
 
 ## Usage
 
-The `Reusable Workflow (On Code Change)` workflow runs the action, so a repository that calls that workflow needs nothing else. Its inputs `static_analysis_skip_lint_java` and `static_analysis_skip_added_libraries` pass `skip_lint_java` and `skip_added_libraries` to the action. To call the action from another workflow, check the module out first:
+The `Reusable Workflow (On Code Change)` workflow runs the action, so a repository that calls that workflow needs nothing else. Its inputs `static_analysis_skip_lint_java`, `static_analysis_skip_added_libraries` and `static_analysis_tests_path` pass `skip_lint_java`, `skip_added_libraries` and `tests_path` to the action. To call the action from another workflow, check the module out first:
 
 ```yaml
     steps:
