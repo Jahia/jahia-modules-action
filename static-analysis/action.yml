@@ -48,6 +48,14 @@ inputs:
     description: skip Audit-ci for tests when set to true
     type: boolean
     default: true
+  skip_lint_java:
+    description: skip the lint of the Java lines that a pull request adds when set to true
+    type: boolean
+    default: false
+  skip_added_libraries:
+    description: skip the check that refuses a JAR, a minified JavaScript file or a vendor/ folder that a pull request adds, when set to true
+    type: boolean
+    default: false
 
 runs:
   using: "composite"
@@ -149,3 +157,88 @@ runs:
           audit-ci --${{ inputs.auditci_level_tests }}
         fi
         echo "::endgroup::"
+
+    # The checks of the changes of a pull request. They read the history of the pull request, so
+    # they run on a pull request event only. See README.md.
+    - name: Checkout the history of the pull request
+      if: ${{ github.event.pull_request.base.sha != '' && (inputs.skip_lint_java == 'false' || inputs.skip_added_libraries == 'false') }}
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+      with:
+        # A directory of its own, so the checkout of the module stays as the job left it.
+        path: .static-analysis
+        # Every commit and tree, and only the blobs that a check reads, fetched on demand.
+        fetch-depth: 0
+        filter: blob:none
+        sparse-checkout: /.static-analysis-reads-no-file
+        sparse-checkout-cone-mode: false
+
+    - name: Refuse a committed library
+      if: ${{ github.event.pull_request.base.sha != '' && inputs.skip_added_libraries == 'false' }}
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        TESTS_PATH: ${{ inputs.tests_path }}
+      run: bash "$GITHUB_ACTION_PATH/check-added-libraries.sh" .static-analysis "$BASE_SHA" "$HEAD_SHA" "$TESTS_PATH"
+
+    - name: Find the Java files of the pull request
+      id: java
+      if: ${{ github.event.pull_request.base.sha != '' && inputs.skip_lint_java == 'false' }}
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        if [ -n "$(git -C .static-analysis diff --name-only --diff-filter=AMR "$BASE_SHA...$HEAD_SHA" -- '*.java')" ]; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "tools=$RUNNER_TEMP/static-analysis-java-lint" >> "$GITHUB_OUTPUT"
+          echo "key=static-analysis-java-lint-$(sha256sum "$GITHUB_ACTION_PATH/java-lint/tools.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        else
+          echo "The pull request changes no Java file."
+        fi
+
+    # Checkstyle 14 needs Java 21.
+    - if: steps.java.outputs.changed == 'true'
+      uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+
+    - name: Restore the jars of the Java lint
+      id: java-tools
+      if: steps.java.outputs.changed == 'true'
+      # A pull request reads the cache that its earlier runs saved, so a later run downloads nothing.
+      uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: ${{ steps.java.outputs.tools }}
+        key: ${{ steps.java.outputs.key }}
+
+    - name: Install the jars of the Java lint
+      if: steps.java.outputs.changed == 'true'
+      shell: bash
+      env:
+        TOOLS: ${{ steps.java.outputs.tools }}
+      run: bash "$GITHUB_ACTION_PATH/java-lint/install-tools.sh" "$TOOLS"
+
+    - name: Save the jars of the Java lint
+      # The save follows the check of each SHA-256 and comes before the lint, so a run with a violation saves the jars too.
+      if: steps.java.outputs.changed == 'true' && steps.java-tools.outputs.cache-hit != 'true'
+      uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: ${{ steps.java.outputs.tools }}
+        key: ${{ steps.java.outputs.key }}
+
+    - name: Lint the Java lines that the pull request adds
+      if: steps.java.outputs.changed == 'true'
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        TOOLS: ${{ steps.java.outputs.tools }}
+      run: bash "$GITHUB_ACTION_PATH/java-lint/lint-java.sh" .static-analysis "$BASE_SHA" "$HEAD_SHA" "$TOOLS"
+
+    - name: Remove the checkout of the pull request history
+      # A later step of the job would otherwise find a nested repository, and its token, in the workspace.
+      if: ${{ always() && github.event.pull_request.base.sha != '' && (inputs.skip_lint_java == 'false' || inputs.skip_added_libraries == 'false') }}
+      shell: bash
+      run: rm -rf .static-analysis
