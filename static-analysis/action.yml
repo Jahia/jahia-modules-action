@@ -173,6 +173,7 @@ runs:
         sparse-checkout-cone-mode: false
 
     - name: Refuse a committed library
+      id: libraries
       if: ${{ github.event.pull_request.base.sha != '' && inputs.skip_added_libraries == 'false' }}
       shell: bash
       env:
@@ -181,9 +182,10 @@ runs:
         TESTS_PATH: ${{ inputs.tests_path }}
       run: bash "$GITHUB_ACTION_PATH/check-added-libraries.sh" .static-analysis "$BASE_SHA" "$HEAD_SHA" "$TESTS_PATH"
 
+    # Each step of the Java lint runs after a refused library too, so that one run reports both checks.
     - name: Find the Java files of the pull request
       id: java
-      if: ${{ github.event.pull_request.base.sha != '' && inputs.skip_lint_java == 'false' }}
+      if: ${{ (success() || steps.libraries.outcome == 'failure') && github.event.pull_request.base.sha != '' && inputs.skip_lint_java == 'false' }}
       shell: bash
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -200,7 +202,8 @@ runs:
         fi
 
     # Checkstyle 14 needs Java 21.
-    - if: steps.java.outputs.changed == 'true'
+    - id: java-setup
+      if: ${{ !cancelled() && steps.java.outputs.changed == 'true' }}
       uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
       with:
         distribution: 'temurin'
@@ -208,7 +211,7 @@ runs:
 
     - name: Restore the jars of the Java lint
       id: java-tools
-      if: steps.java.outputs.changed == 'true'
+      if: ${{ !cancelled() && steps.java-setup.outcome == 'success' }}
       # A pull request reads the cache that its earlier runs saved, so a later run downloads nothing.
       uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
       with:
@@ -216,7 +219,8 @@ runs:
         key: ${{ steps.java.outputs.key }}
 
     - name: Install the jars of the Java lint
-      if: steps.java.outputs.changed == 'true'
+      id: java-install
+      if: ${{ !cancelled() && steps.java-tools.outcome == 'success' }}
       shell: bash
       env:
         TOOLS: ${{ steps.java.outputs.tools }}
@@ -224,14 +228,14 @@ runs:
 
     - name: Save the jars of the Java lint
       # The save follows the check of each SHA-256 and comes before the lint, so a run with a violation saves the jars too.
-      if: steps.java.outputs.changed == 'true' && steps.java-tools.outputs.cache-hit != 'true'
+      if: ${{ !cancelled() && steps.java-install.outcome == 'success' && steps.java-tools.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
       with:
         path: ${{ steps.java.outputs.tools }}
         key: ${{ steps.java.outputs.key }}
 
     - name: Lint the Java lines that the pull request adds
-      if: steps.java.outputs.changed == 'true'
+      if: ${{ !cancelled() && steps.java-install.outcome == 'success' }}
       shell: bash
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}

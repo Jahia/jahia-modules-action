@@ -30,6 +30,8 @@ Each step has an input that skips it:
 
 The two checks read the history of the pull request, so they run on a `pull_request` event only. The action checks that history out into `.static-analysis`, without the file contents, and its last step removes that directory. A check reads the changes between the merge base and the head of the pull request. A change on the base branch therefore never fails the pull request.
 
+The lint of the Java lines runs after a refused library too, so one run reports the failures of both checks.
+
 ### The lint of the Java lines
 
 The step runs PMD and Checkstyle on the Java files that the pull request adds or changes. The step reports a violation only on a line that the pull request adds. Code that the pull request keeps from its base never fails the step. The rules are these:
