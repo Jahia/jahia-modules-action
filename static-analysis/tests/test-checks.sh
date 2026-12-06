@@ -129,30 +129,37 @@ commit clean-line
 run bash "$ACTION/java-lint/lint-java.sh" "$REPO" "$BASE" HEAD "$WORK/tools"
 expect "lint-java passes on a clean line of a file that breaks the rules" 0 "$STATUS" "$OUTPUT" -- "::error"
 
-# A pull request that closes a stream with IOUtils.closeQuietly of commons-io, in a finally block.
+# A pull request that closes a stream with closeQuietly of commons-io in a finally block, in each form of the call.
+# quiet_file <class> <import> <call> writes a file whose try block is on line 10.
+quiet_file() {
+  printf '%s\n' \
+    'package org.jahia.test;' \
+    '' \
+    'import java.io.InputStream;' \
+    "$2" \
+    '' \
+    "class $1 {" \
+    '    InputStream open() { return null; }' \
+    '    int read() throws Exception {' \
+    '        InputStream stream = null;' \
+    '        try {' \
+    '            stream = open();' \
+    '            return stream.read();' \
+    '        } finally {' \
+    "            $3(stream);" \
+    '        }' \
+    '    }' \
+    '}' > "$REPO/src/main/java/org/jahia/test/$1.java"
+}
 git -C "$REPO" checkout -q -b close-quietly "$BASE"
-printf '%s\n' \
-  'package org.jahia.test;' \
-  '' \
-  'import java.io.InputStream;' \
-  'import org.apache.commons.io.IOUtils;' \
-  '' \
-  'class Quiet {' \
-  '    InputStream open() { return null; }' \
-  '    int read() throws Exception {' \
-  '        InputStream stream = null;' \
-  '        try {' \
-  '            stream = open();' \
-  '            return stream.read();' \
-  '        } finally {' \
-  '            IOUtils.closeQuietly(stream);' \
-  '        }' \
-  '    }' \
-  '}' > "$REPO/src/main/java/org/jahia/test/Quiet.java"
+quiet_file Quiet 'import org.apache.commons.io.IOUtils;' IOUtils.closeQuietly
+quiet_file QuietStatic 'import static org.apache.commons.io.IOUtils.closeQuietly;' closeQuietly
+quiet_file QuietQualified 'import java.io.IOException;' org.apache.commons.io.IOUtils.closeQuietly
 commit close-quietly
 run bash "$ACTION/java-lint/lint-java.sh" "$REPO" "$BASE" HEAD "$WORK/tools"
-expect "lint-java counts IOUtils.closeQuietly as a close" 1 "$STATUS" "$OUTPUT" \
-  "Quiet.java,line=10,title=UseTryWithResources" -- "title=CloseResource"
+expect "lint-java counts closeQuietly as a close, qualified, imported or fully qualified" 1 "$STATUS" "$OUTPUT" \
+  "Quiet.java,line=10,title=UseTryWithResources" "QuietStatic.java,line=10,title=UseTryWithResources" \
+  "QuietQualified.java,line=10,title=UseTryWithResources" -- "title=CloseResource"
 
 # A pull request that changes no Java file.
 git -C "$REPO" checkout -q -b no-java "$BASE"
