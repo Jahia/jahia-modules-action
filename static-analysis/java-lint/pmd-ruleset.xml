@@ -10,6 +10,8 @@
             <!-- Closeable covers a stream, a reader and a channel. The default, AutoCloseable, also covers an
                  ExecutorService since Java 19, which a module shuts down instead of closing. -->
             <property name="types" value="java.io.Closeable,java.sql.Connection,java.sql.Statement,java.sql.ResultSet"/>
+            <!-- PMD reads no classpath, so it counts a call to IOUtils.closeQuietly of commons-io as a close only when the rule names it. -->
+            <property name="closeTargets" value="IOUtils.closeQuietly"/>
         </properties>
     </rule>
     <rule ref="category/java/bestpractices.xml/UseTryWithResources"/>
