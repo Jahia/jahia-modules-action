@@ -116,8 +116,9 @@ runs:
         [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || REVIEWED_SHA=""
         echo "reviewed_sha=$REVIEWED_SHA" >> "$GITHUB_OUTPUT"
         # A runner keeps no trace between runs, so the round of this run comes from the trail
-        # Review Logs of the pull request. With no checkout, or with a Cortex that has no trail,
-        # the run records no round and the trail gets no row.
+        # Review Logs of the pull request. With no checkout, with a checkout that is no repository
+        # of its own, or with a Cortex that has no trail, the run records no round and the trail
+        # gets no row.
         SLUG=${PR_URL#https://github.com/}; SLUG=${SLUG%/pull/*}
         CHECKOUT=""
         if [ -n "$CHECKOUT_ROOT" ] && [ -d "$CHECKOUT_ROOT/${SLUG#*/}" ]; then
@@ -125,16 +126,28 @@ runs:
         elif [ -n "$CHECKOUT_ROOT" ]; then
           echo "::warning title=No git reads::the pre-fetch step made no checkout at $CHECKOUT_ROOT/${SLUG#*/}"
         fi
-        REVIEW_ROUND=""
+        # pr-review trail names the pull request by the origin of the checkout. git searches the
+        # parent directories, so a plain directory gives the origin of an enclosing repository.
+        TRAIL_CHECKOUT=""
         if [ -n "$CHECKOUT" ]; then
-          REVIEW_ROUND=$(cd "$CORTEX_PATH" && tools/pr-review/bin/pr-review trail -C "$CHECKOUT" --pr "${PR_URL##*/}" --next-round | sed -n 's/^round=//p') || REVIEW_ROUND=""
+          if ! TOPLEVEL=$(git -C "$CHECKOUT" rev-parse --show-toplevel); then
+            echo "::warning title=No review trail::git cannot read the checkout $CHECKOUT, so the run records no round and the trail gets no row"
+          elif [ "$TOPLEVEL" -ef "$CHECKOUT" ]; then
+            TRAIL_CHECKOUT=$CHECKOUT
+          else
+            echo "::warning title=No review trail::the checkout $CHECKOUT is no repository of its own: git reads the one at $TOPLEVEL, so the run records no round and the trail gets no row"
+          fi
+        fi
+        REVIEW_ROUND=""
+        if [ -n "$TRAIL_CHECKOUT" ]; then
+          REVIEW_ROUND=$(cd "$CORTEX_PATH" && tools/pr-review/bin/pr-review trail -C "$TRAIL_CHECKOUT" --pr "${PR_URL##*/}" --next-round | sed -n 's/^round=//p') || REVIEW_ROUND=""
         fi
         export REVIEW_ROUND
+        echo "trail_checkout=$TRAIL_CHECKOUT" >> "$GITHUB_OUTPUT"
         # build-prompt.py allows the git reads of the inspectors of Cortex in this checkout, when it
         # is at the reviewed head and the agent can type its path. The rules name the path as the
         # README of the context does.
         export CHECKOUT REVIEWED_SHA
-        echo "checkout=$CHECKOUT" >> "$GITHUB_OUTPUT"
         # The prompt is the call of the Cortex skill pr-review in its ci mode: Cortex owns the
         # review and the shape of the file, this action owns the CI around it.
         PR_KEY=$(python3 "$GITHUB_ACTION_PATH/src/build-prompt.py" "$LOG_DIR")
@@ -352,13 +365,13 @@ runs:
     # the trace that the agent recorded, and this step posts it. The trail can be a comment of
     # another account, which the PATCH edits. A row that fails warns, and the review stays.
     - name: Post the row of the review trail
-      if: inputs.post_review == 'true' && steps.prep.outputs.checkout != '' && steps.submit.outputs.review_url != ''
+      if: inputs.post_review == 'true' && steps.prep.outputs.trail_checkout != '' && steps.submit.outputs.review_url != ''
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github_token }}
         PR_URL: ${{ inputs.pr_url }}
         CORTEX_PATH: ${{ inputs.cortex_path }}
-        CHECKOUT: ${{ steps.prep.outputs.checkout }}
+        CHECKOUT: ${{ steps.prep.outputs.trail_checkout }}
         REVIEW_URL: ${{ steps.submit.outputs.review_url }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
