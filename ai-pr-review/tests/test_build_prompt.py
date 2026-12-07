@@ -6,10 +6,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                       'src', 'build-prompt.py')
 PR_URL = 'https://github.com/Jahia/example/pull/7'
+ORIGIN = 'https://github.com/Jahia/example.git'
 REVIEW_NAME = 'pr-Jahia-example-7.review.json'
 GIT_READS = ('diff', 'log', 'show', 'grep', 'blame')
 
@@ -42,17 +44,32 @@ def run_build_prompt(log_dir, *args, **options):
     return read_outputs(log_dir)
 
 
-def make_checkout(path):
+def make_checkout(path, origin=''):
     git = ['git', '-C', path, '-c', 'user.name=test', '-c', 'user.email=test@example.com',
            '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null']
     subprocess.run(['git', 'init', '-q', path], check=True)
+    if origin:
+        subprocess.run(['git', '-C', path, 'remote', 'add', 'origin', origin], check=True)
     subprocess.run(git + ['commit', '-q', '--allow-empty', '-m', 'head'], check=True)
     return subprocess.run(git + ['rev-parse', 'HEAD'], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def read_action_default(name):
+def read_action():
     with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'action.yml'), encoding='utf-8') as fh:
-        return re.search(rf"\n  {name}:\n(?:    .*\n)*?    default: '([^']*)'", fh.read()).group(1)
+        return fh.read()
+
+
+def read_action_default(name):
+    return re.search(rf"\n  {name}:\n(?:    .*\n)*?    default: '([^']*)'", read_action()).group(1)
+
+
+def write_git(root, script):
+    bin_dir = os.path.join(root, 'bin')
+    os.makedirs(bin_dir, exist_ok=True)
+    with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
+        fh.write(f'#!/bin/sh\n{script}\n')
+    os.chmod(os.path.join(bin_dir, 'git'), 0o755)
+    return bin_dir
 
 
 def select_bash_rules(rules):
@@ -132,7 +149,8 @@ class BuildPromptTest(unittest.TestCase):
         self.assertTrue(self.read_call(log_dir).rstrip('\n').endswith(' --round 3'))
 
     def test_the_call_with_no_round_passes_none(self):
-        """With no checkout, or with a Cortex that has no trail, the run records no round."""
+        """With no checkout, with a checkout that the prep step refuses, or with a Cortex that has no trail, the run
+        records no round."""
         log_dir = os.path.join(self.root, 'logs')
         run_build_prompt(log_dir, 'Read')
         self.assertNotIn('--round', self.read_call(log_dir))
@@ -256,13 +274,9 @@ class BuildPromptTest(unittest.TestCase):
                 self.assertIn(f'::warning title=No git reads::{warning}', result.stderr)
 
     def write_fake_git(self, checkout, body):
-        bin_dir = os.path.join(self.root, 'bin')
-        os.makedirs(bin_dir, exist_ok=True)
         call = f'-C {checkout} rev-parse --show-toplevel --verify HEAD'
-        with open(os.path.join(bin_dir, 'git'), 'w', encoding='utf-8') as fh:
-            fh.write(f'#!/bin/sh\n[ "$*" = "{call}" ] || {{ echo "fatal: unexpected call $*" >&2; exit 9; }}\n{body}\n')
-        os.chmod(os.path.join(bin_dir, 'git'), 0o755)
-        return bin_dir
+        return write_git(self.root,
+                         f'[ "$*" = "{call}" ] || {{ echo "fatal: unexpected call $*" >&2; exit 9; }}\n{body}')
 
     def test_a_head_that_git_cannot_read_names_the_error_of_git(self):
         checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
@@ -276,6 +290,17 @@ class BuildPromptTest(unittest.TestCase):
                 result = run_script(os.path.join(self.root, 'logs'), 'Read', checkout=checkout, reviewed_sha='f' * 40,
                                     bin_dir=bin_dir)
                 self.assertIn(f'git cannot read the head of the checkout {checkout}: {error}\n', result.stderr)
+
+    def test_a_head_that_git_cannot_read_names_the_error_of_git_in_any_locale(self):
+        checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
+        os.makedirs(checkout)
+        bin_dir = self.write_fake_git(checkout, '[ "$LC_ALL" = C ] && echo "fatal: dubious ownership" >&2 '
+                                                '|| echo "fatal : propriété douteuse" >&2\necho "hint: y" >&2\nexit 3')
+        with mock.patch.dict(os.environ, {'LC_ALL': 'fr_FR.UTF-8'}):
+            result = run_script(os.path.join(self.root, 'logs'), 'Read', checkout=checkout, reviewed_sha='f' * 40,
+                                bin_dir=bin_dir)
+        self.assertIn(f'git cannot read the head of the checkout {checkout}: fatal: dubious ownership\n',
+                      result.stderr)
 
     def test_a_run_with_no_git_names_the_error_of_the_call(self):
         checkout = os.path.join(self.root, 'cortex', 'sources', 'example')
@@ -388,27 +413,6 @@ class BuildPromptTest(unittest.TestCase):
             self.assertIn(f'Bash(tools/pr-review/bin/pr-review {verb}:*)', allowed)
 
 
-def run_prep_lines(checkout_root, cortex_path, reviewed_sha):
-    # The prep step of action.yml, from the slug of the pull request to the export of the checkout: its output
-    # and its step outputs.
-    with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'action.yml'), encoding='utf-8') as fh:
-        lines = [line.strip() for line in fh]
-    start = lines.index('SLUG=${PR_URL#https://github.com/}; SLUG=${SLUG%/pull/*}')
-    end = lines.index('export CHECKOUT REVIEWED_SHA')
-    shell = '\n'.join([f'REVIEWED_SHA={reviewed_sha}', *lines[start:end + 1],
-                       '''sh -c 'echo "checkout=$CHECKOUT reviewed_sha=$REVIEWED_SHA round=$REVIEW_ROUND"' '''])
-    env = {name: value for name, value in os.environ.items()
-           if name not in ('CHECKOUT', 'REVIEWED_SHA', 'REVIEW_ROUND')}
-    with tempfile.TemporaryDirectory() as directory:
-        env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=cortex_path,
-                   GITHUB_OUTPUT=os.path.join(directory, 'output'))
-        # The options of `shell: bash` on GitHub Actions.
-        stdout = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', shell], env=env, check=True,
-                                capture_output=True, text=True).stdout
-        with open(env['GITHUB_OUTPUT'], encoding='utf-8') as fh:
-            return stdout, fh.read()
-
-
 class PrepStepTest(unittest.TestCase):
 
     def setUp(self):
@@ -417,46 +421,173 @@ class PrepStepTest(unittest.TestCase):
         self.cortex = os.path.join(self.root, 'cortex')
         self.checkout_root = os.path.join(self.cortex, 'sources')
         self.checkout = os.path.join(self.checkout_root, 'example')
+        self.write_pr_review(self.checkout)
+
+    def run_prep_lines(self, checkout_root):
+        lines = [line.strip() for line in read_action().splitlines()]
+        start = lines.index('SLUG=${PR_URL#https://github.com/}; SLUG=${SLUG%/pull/*}')
+        end = lines.index('export CHECKOUT REVIEWED_SHA')
+        shell = '\n'.join([f"REVIEWED_SHA={'f' * 40}", *lines[start:end + 1],
+                           '''sh -c 'echo "checkout=$CHECKOUT reviewed_sha=$REVIEWED_SHA round=$REVIEW_ROUND"' '''])
+        env = {name: value for name, value in os.environ.items()
+               if name not in ('CHECKOUT', 'REVIEWED_SHA', 'REVIEW_ROUND') and not name.startswith('GIT_')}
+        with tempfile.TemporaryDirectory() as directory:
+            env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=self.cortex,
+                       GIT_CEILING_DIRECTORIES=os.path.dirname(self.cortex), GIT_CONFIG_GLOBAL=os.devnull,
+                       GIT_CONFIG_NOSYSTEM='1', GITHUB_OUTPUT=os.path.join(directory, 'output'))
+            # The options of `shell: bash` on GitHub Actions.
+            stdout = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', shell], env=env,
+                                    check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+            with open(env['GITHUB_OUTPUT'], encoding='utf-8') as fh:
+                return stdout, fh.read()
+
+    def write_pr_review(self, checkout):
         tool = os.path.join(self.cortex, 'tools', 'pr-review', 'bin', 'pr-review')
-        os.makedirs(os.path.dirname(tool))
+        os.makedirs(os.path.dirname(tool), exist_ok=True)
         with open(tool, 'w', encoding='utf-8') as fh:
-            fh.write(f'#!/bin/sh\n[ "$*" = "trail -C {self.checkout} --pr 7 --next-round" ] || exit 9\necho round=4\n')
+            fh.write(f'#!/bin/sh\n[ "$*" = "trail -C {checkout} --pr 7 --next-round" ] || exit 9\necho round=4\n')
         os.chmod(tool, 0o755)
 
+    def assert_no_trail(self, output, step_outputs, refusal):
+        self.assertIn(f'::warning title=No review trail::{refusal}, so the run records no round and the trail gets '
+                      'no row\n', output)
+        self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=\n", output)
+        self.assertEqual(step_outputs, 'trail_checkout=\n')
+
     def test_the_prep_step_passes_the_checkout_and_its_reviewed_head_to_the_script(self):
-        make_checkout(self.checkout)
-        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        make_checkout(self.cortex)
+        make_checkout(self.checkout, ORIGIN)
+        output, step_outputs = self.run_prep_lines(self.checkout_root)
         self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=4\n", output)
         self.assertEqual(step_outputs, f'trail_checkout={self.checkout}\n')
         self.assertNotIn('::warning', output)
 
+    def test_the_prep_step_reads_the_trail_through_a_symlink_to_the_checkout_root(self):
+        make_checkout(self.checkout, ORIGIN)
+        link = os.path.join(self.root, 'link')
+        os.symlink(self.checkout_root, link)
+        checkout = os.path.join(link, 'example')
+        self.write_pr_review(checkout)
+        output, step_outputs = self.run_prep_lines(link)
+        self.assertIn(f"checkout={checkout} reviewed_sha={'f' * 40} round=4\n", output)
+        self.assertEqual(step_outputs, f'trail_checkout={checkout}\n')
+
+    def test_the_prep_step_reads_the_trail_of_each_form_of_the_origin_of_the_pull_request(self):
+        for origin in ('https://github.com/Jahia/example', 'https://github.com/Jahia/example/',
+                       'git@github.com:Jahia/example.git', 'ssh://git@github.com/Jahia/example.git',
+                       'https://github.com/jahia/EXAMPLE.git'):
+            with self.subTest(origin=origin):
+                shutil.rmtree(self.checkout, ignore_errors=True)
+                make_checkout(self.checkout, origin)
+                output, step_outputs = self.run_prep_lines(self.checkout_root)
+                self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=4\n", output)
+                self.assertEqual(step_outputs, f'trail_checkout={self.checkout}\n')
+
     def test_the_prep_step_reads_no_trail_through_an_enclosing_repository(self):
-        make_checkout(self.cortex)
         os.makedirs(self.checkout)
-        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
-        self.assertIn(f'::warning title=No review trail::the checkout {self.checkout} is no repository of its own: '
-                      f'git reads the one at {self.cortex}, so the run records no round and the trail gets no row\n',
-                      output)
-        self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=\n", output)
-        self.assertEqual(step_outputs, 'trail_checkout=\n')
+        for enclosing in (self.cortex, self.checkout_root):
+            with self.subTest(enclosing=enclosing):
+                make_checkout(enclosing, ORIGIN)
+                output, step_outputs = self.run_prep_lines(self.checkout_root)
+                self.assert_no_trail(output, step_outputs,
+                                     f'the checkout {self.checkout} is no repository of its own: git reads the one '
+                                     f'at {enclosing}')
+
+    def test_the_prep_step_reads_no_trail_of_a_checkout_of_another_repository(self):
+        for origin, refusal in (
+                ('https://github.com/Other/example.git',
+                 f'the origin of the checkout {self.checkout} is https://github.com/Other/example.git, '
+                 'not the repository Jahia/example'),
+                ('https://github.com/Jahia/example-other.git',
+                 f'the origin of the checkout {self.checkout} is https://github.com/Jahia/example-other.git, '
+                 'not the repository Jahia/example'),
+                ('', f'the checkout {self.checkout} has no origin')):
+            with self.subTest(origin=origin):
+                shutil.rmtree(self.checkout, ignore_errors=True)
+                make_checkout(self.checkout, origin)
+                self.assert_no_trail(*self.run_prep_lines(self.checkout_root), refusal)
 
     def test_the_prep_step_reads_no_trail_of_a_checkout_that_git_cannot_read(self):
         os.makedirs(self.checkout)
-        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
-        self.assertIn(f'::warning title=No review trail::git cannot read the checkout {self.checkout}, '
-                      'so the run records no round and the trail gets no row\n', output)
-        self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=\n", output)
-        self.assertEqual(step_outputs, 'trail_checkout=\n')
+        output, step_outputs = self.run_prep_lines(self.checkout_root)
+        self.assert_no_trail(output, step_outputs,
+                             f'git cannot read the checkout {self.checkout}: fatal: not a git repository '
+                             '(or any of the parent directories): .git')
+        self.assertEqual(output.count('fatal:'), 1)
+
+    def run_prep_lines_with_git(self, script, environ=None):
+        make_checkout(self.checkout, ORIGIN)
+        bin_dir = write_git(self.root, script)
+        with mock.patch.dict(os.environ, {'PATH': f"{bin_dir}{os.pathsep}{os.environ['PATH']}", **(environ or {})}):
+            return self.run_prep_lines(self.checkout_root)
+
+    def test_the_prep_step_names_a_failure_of_git_with_no_error_line(self):
+        for script, failure in (
+                ('exit 3', 'exit code 3'),
+                ('echo "warning: unable to access /etc/gitconfig: Permission denied" >&2\necho >&2\nexit 128',
+                 'warning: unable to access /etc/gitconfig: Permission denied')):
+            with self.subTest(script=script):
+                shutil.rmtree(self.checkout, ignore_errors=True)
+                self.assert_no_trail(*self.run_prep_lines_with_git(script),
+                                     f'git cannot read the checkout {self.checkout}: {failure}')
+
+    def test_the_prep_step_reads_the_error_line_of_git_in_any_locale(self):
+        script = ('[ "$LC_ALL" = C ] && echo "fatal: not a git repository" >&2 '
+                  '|| echo "fatal : ce n\'est pas un dépôt git" >&2\nexit 128')
+        self.assert_no_trail(*self.run_prep_lines_with_git(script, {'LC_ALL': 'fr_FR.UTF-8'}),
+                             f'git cannot read the checkout {self.checkout}: fatal: not a git repository')
+
+    def test_the_prep_step_names_the_error_of_git_that_cannot_read_the_origin(self):
+        script = ('[ "$3" = rev-parse ] && echo "$2" && exit 0\n'
+                  '[ "$LC_ALL" = C ] && echo "fatal: bad config line 8 in file .git/config" >&2 '
+                  '|| echo "fatal : ligne de configuration 8 incorrecte" >&2\nexit 128')
+        self.assert_no_trail(*self.run_prep_lines_with_git(script, {'LC_ALL': 'fr_FR.UTF-8'}),
+                             f'git cannot read the origin of the checkout {self.checkout}: fatal: bad config line 8 '
+                             'in file .git/config')
+
+    def test_run_prep_lines_reads_no_repository_above_the_test_or_of_the_caller(self):
+        other = os.path.join(self.root, 'other')
+        make_checkout(other, ORIGIN)
+        os.makedirs(self.checkout)
+        make_checkout(self.root, ORIGIN)
+        for case, environ in (('a repository above the test', {}),
+                              ('GIT_DIR of the caller', {'GIT_DIR': os.path.join(other, '.git')})):
+            with self.subTest(case=case), mock.patch.dict(os.environ, environ):
+                output, step_outputs = self.run_prep_lines(self.checkout_root)
+                self.assertIn(f'::warning title=No review trail::git cannot read the checkout {self.checkout}: ',
+                              output)
+                self.assertEqual(step_outputs, 'trail_checkout=\n')
+
+    def test_run_prep_lines_reads_no_git_config_of_the_caller(self):
+        home = os.path.join(self.root, 'home')
+        os.makedirs(home)
+        with open(os.path.join(home, '.gitconfig'), 'w', encoding='utf-8') as fh:
+            fh.write('[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n')
+        make_checkout(self.checkout, 'https://github.com/Other/example.git')
+        with mock.patch.dict(os.environ, {'HOME': home, 'XDG_CONFIG_HOME': home}):
+            output, step_outputs = self.run_prep_lines(self.checkout_root)
+        self.assert_no_trail(output, step_outputs,
+                             f'the origin of the checkout {self.checkout} is https://github.com/Other/example.git, '
+                             'not the repository Jahia/example')
+
+    def test_each_output_of_the_prep_step_that_a_step_reads_is_one_that_the_prep_step_writes(self):
+        action = read_action()
+        prep = action[action.index('      id: prep\n'):]
+        prep = prep[:prep.index('\n    - name: ')]
+        written = set(re.findall(r'^\s*echo "(\w+)=.*>> "\$GITHUB_OUTPUT"$', prep, re.M))
+        read = set(re.findall(r'steps\.prep\.outputs\.(\w+)', action))
+        self.assertIn('trail_checkout', read)
+        self.assertLessEqual(read, written)
 
     def test_the_prep_step_warns_when_the_pre_fetch_step_made_no_checkout(self):
-        output, step_outputs = run_prep_lines(self.checkout_root, self.cortex, 'f' * 40)
+        output, step_outputs = self.run_prep_lines(self.checkout_root)
         self.assertIn(f'::warning title=No git reads::the pre-fetch step made no checkout at {self.checkout}\n', output)
         self.assertNotIn('No review trail', output)
         self.assertIn('checkout= ', output)
         self.assertEqual(step_outputs, 'trail_checkout=\n')
 
     def test_the_prep_step_with_the_pre_fetch_of_the_checkout_turned_off_prints_no_warning(self):
-        output, step_outputs = run_prep_lines('', self.cortex, 'f' * 40)
+        output, step_outputs = self.run_prep_lines('')
         self.assertNotIn('::warning', output)
         self.assertIn('checkout= ', output)
         self.assertEqual(step_outputs, 'trail_checkout=\n')

@@ -94,7 +94,7 @@ def find_checkout_refusal(path: str, reviewed_sha: str) -> str:
         return 'the pre-fetch step read no reviewed head'
     try:
         result = subprocess.run(['git', '-C', path, 'rev-parse', '--show-toplevel', '--verify', 'HEAD'],
-                                capture_output=True, text=True, errors='replace')
+                                capture_output=True, text=True, errors='replace', env={**os.environ, 'LC_ALL': 'C'})
     except OSError as error:
         return f'git cannot read the head of the checkout {path}: {error}'
     if result.returncode:

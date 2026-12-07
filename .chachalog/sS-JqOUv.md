@@ -3,4 +3,4 @@
 jahia-modules-action: patch
 ---
 
-Fixed the AI PR review so it no longer reads its round and posts its trail row from the Cortex repository when the checkout of the pull request is a plain directory. The run now prints a `No review trail` warning and skips the trail.
+Fixed the AI PR review so it reads its round and posts its trail row only from the repository of the pull request. When the checkout is a plain directory or holds another repository, the run now prints a `No review trail` warning and skips the trail.
