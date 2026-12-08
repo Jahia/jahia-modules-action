@@ -95,6 +95,9 @@ so the wanted semantics hold by construction:
 - Push more commits → nothing happens.
 - Click "re-request review" on `jahia-ai` → exactly one more review (delivered as a delta
   against the previous one).
+- Request a review on a pull request from a fork → no review. The gate skips it with a notice
+  and a step summary, and the run stays green. GitHub gives a `pull_request` run from a fork no
+  secret and a read-only token, even once a maintainer approves the run.
 
 Two deterministic mechanisms make this idempotent:
 

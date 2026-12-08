@@ -9,7 +9,8 @@
 #     repository. Assigning the account triggers nothing.
 #   - review: the AI reviewer account (or team) was requested on a pull request. The agent
 #     submits one review: an approval of a clean PR, or a COMMENT with its findings as
-#     inline comments. It never requests changes and never touches code.
+#     inline comments. It never requests changes and never touches code. A pull request
+#     from a fork is skipped with a notice: its run holds no secret, even once approved.
 #
 # The caller is the synced delivery-ai-request.yml of Jahia/.github: a thin workflow with no
 # logic and no inputs, like delivery-ai-agent.yml on the execution side. Trigger filtering
@@ -76,8 +77,25 @@ jobs:
           else TRIGGER="review"; fi
           echo "trigger=$TRIGGER" >> "$GITHUB_OUTPUT"
 
+      # review: a pull_request run from a fork gets no secrets and a read-only token, even
+      # once a maintainer approves it, so no step below could read the request or answer
+      # it. Stop here, green, and say why in the run instead of failing on a missing token.
+      - name: Skip a review request on a pull request from a fork
+        id: fork
+        if: steps.map.outputs.trigger == 'review' && github.event.pull_request.head.repo.full_name != github.repository
+        shell: bash
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          MSG="The AI review does not run on a pull request from a fork ($HEAD_REPO): GitHub gives such a run no secrets, even once approved. Review #$PR_NUMBER by hand, or push its branch to $GITHUB_REPOSITORY and request the review there."
+          echo "::notice title=AI review skipped::$MSG"
+          { echo "### AI review skipped"; echo; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+
       - name: Check the requester
         id: check
+        if: steps.fork.outputs.skipped != 'true'
         uses: jahia/jahia-modules-action/ai-check-requester@v2
 
       # mention: trigger filter and single-agent lock (one session per thread at a time).
