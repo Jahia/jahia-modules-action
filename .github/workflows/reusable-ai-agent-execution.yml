@@ -191,6 +191,17 @@ jobs:
           jahia_artifacts_url: ${{ steps.session.outputs.artifacts_url }}
           jahia_artifacts_expiry: ${{ steps.session.outputs.artifacts_expiry }}
 
+      # The results of the setup checks, which name the HTTP status of the gateway: the job that
+      # reports the failure counts a 429 there.
+      - name: Upload setup logs to GitHub
+        if: always() && steps.setup.outcome == 'failure'
+        uses: jahia/jahia-modules-action/upload-artifact@v2
+        with:
+          destination: "github"
+          name: ai-agent-setup-logs
+          path: ${{ runner.temp }}/ai-agent-setup-logs
+          retention-days: 2
+
       # outcome != 'skipped': no logs exist when an earlier step already failed
       - name: Upload session logs to GitHub
         if: always() && steps.run.outcome != 'skipped'
@@ -315,6 +326,17 @@ jobs:
           # The action stops the agent a few minutes before this budget is up, so the logs
           # artifact is still collected.
           job_timeout_minutes: ${{ needs.plan.outputs.timeout_minutes }}
+
+      # The results of the setup checks, which name the HTTP status of the gateway: the job that
+      # reports the failure counts a 429 there.
+      - name: Upload setup logs to GitHub
+        if: always() && steps.setup.outcome == 'failure'
+        uses: jahia/jahia-modules-action/upload-artifact@v2
+        with:
+          destination: "github"
+          name: ai-agent-setup-logs
+          path: ${{ runner.temp }}/ai-agent-setup-logs
+          retention-days: 2
 
       # outcome != 'skipped': no logs exist when an earlier step already failed
       - name: Upload review logs to GitHub
