@@ -1,0 +1,65 @@
+name: AI agent failure note
+description: Write the failure of an AI job on the comment that follows its work, with the count of the HTTP 429 (rate limit) errors of its session. Run it in a job that needs the AI job, so it still writes when that job hit its timeout or lost its runner.
+
+inputs:
+  kind:
+    description: "review: the sticky status comment of ai-pr-review, and the review request is withdrawn. session: the task comment of the issue agent of this run."
+    required: true
+  github_token:
+    description: Token that reads and writes the comments of the thread, and withdraws a review request.
+    required: true
+  repository:
+    description: The owner/name of the repository of the thread.
+    required: true
+  number:
+    description: The number of the issue or pull request of the thread.
+    required: true
+  job_result:
+    description: The result of the AI job, as needs.<job>.result gives it.
+    required: true
+  logs_artifact:
+    description: The name of the GitHub artifact of the session logs. The note counts the 429 errors in its *.stream.jsonl files.
+    required: true
+  agent_login:
+    description: GitHub username of the AI agent account.
+    required: false
+    default: jahia-ai
+  reviewer_team:
+    description: "The team whose review request is withdrawn with the agent's (review only). Empty withdraws the agent alone."
+    required: false
+    default: engineering-ai
+  status_marker:
+    description: "The marker of the sticky status comment (review only)."
+    required: false
+    default: '<!-- Sticky Pull Request Commentai-pr-review-status -->'
+
+runs:
+  using: composite
+  steps:
+    # Missing when the AI job died before its upload: the note then says the errors could not
+    # be counted.
+    - name: Download the session logs
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.logs_artifact }}
+        path: ${{ runner.temp }}/ai-agent-failure-note/logs
+
+    - name: Write the failure note
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      env:
+        KIND: ${{ inputs.kind }}
+        REPOSITORY: ${{ inputs.repository }}
+        NUMBER: ${{ inputs.number }}
+        JOB_RESULT: ${{ inputs.job_result }}
+        AGENT_LOGIN: ${{ inputs.agent_login }}
+        REVIEWER_TEAM: ${{ inputs.reviewer_team }}
+        LOGS_ARTIFACT: ${{ inputs.logs_artifact }}
+        LOGS_DIR: ${{ runner.temp }}/ai-agent-failure-note/logs
+        STATUS_MARKER: ${{ inputs.status_marker }}
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        github-token: ${{ inputs.github_token }}
+        script: |
+          const { postFailureNote } = await import(`${process.env.ACTION_PATH}/src/failure-note.mjs`)
+          await postFailureNote({ github, core })

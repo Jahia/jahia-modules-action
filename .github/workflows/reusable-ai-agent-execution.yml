@@ -345,42 +345,48 @@ jobs:
           number: ${{ needs.plan.outputs.origin_number }}
           delete: true
 
-      # cancelled() too: a job timeout or a cancelled run is neither success() nor failure().
-      # A failed run submits no review, so the review request would stay pending — and a
-      # pending request can block the merge of the pull request. Withdraw it, as
-      # ai-pr-review/clear does: best-effort, because the failure note below must still be
-      # written when GitHub refuses the withdrawal. The team is the one the guard accepts
-      # a request of (reusable-ai-request.yml), withdrawn alone when it is not requested.
-      - name: Withdraw the review request — the run failed
-        if: failure() || cancelled()
-        uses: actions/github-script@v9
-        env:
-          REVIEWER: ${{ inputs.agent_login }}
-          PR_NUMBER: ${{ needs.plan.outputs.origin_number }}
+  # A job of its own, after the AI job, because a job that hit its timeout or lost its runner
+  # runs none of its own steps: always() runs it then, and when the run is cancelled. It writes
+  # the failure and the count of the HTTP 429 errors of the session on the comment of the work.
+  agent-failed:
+    name: Report a failed agent session
+    needs: [plan, agent]
+    if: always() && (needs.agent.result == 'failure' || needs.agent.result == 'cancelled')
+    runs-on: [self-hosted, slim]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Write the failure on the task comment
+        uses: jahia/jahia-modules-action/ai-agent-failure-note@v2
         with:
-          github-token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          script: |
-            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/')
-            const pull_number = Number(process.env.PR_NUMBER)
-            try {
-              await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number,
-                reviewers: [process.env.REVIEWER], team_reviewers: ['engineering-ai'] })
-              core.info(`withdrew the review request of ${process.env.REVIEWER} and of team engineering-ai`)
-            } catch (e) {
-              core.info(`withdrawal with the team refused (${e.message}) — withdrawing the reviewer alone`)
-              try {
-                await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number,
-                  reviewers: [process.env.REVIEWER] })
-                core.info(`withdrew the review request of ${process.env.REVIEWER}`)
-              } catch (e2) { core.warning(`no review request withdrawn: ${e2.message}`) }
-            }
-
-      - name: Replace the status comment with a failure note
-        if: failure() || cancelled()
-        uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
-        with:
-          GITHUB_TOKEN: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          header: ai-pr-review-status
+          kind: session
+          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          repository: ${{ needs.plan.outputs.origin_repository }}
           number: ${{ needs.plan.outputs.origin_number }}
-          message: |
-            ⚠️ The [review run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed before a review could be submitted — the run's `ai-pr-review-logs` artifact has the detail. `${{ inputs.agent_login }}` was removed as a reviewer so the pending request does not block this pull request; add it back as a reviewer at any time to run the review again.
+          job_result: ${{ needs.agent.result }}
+          logs_artifact: ai-issue-agent-logs
+          agent_login: ${{ inputs.agent_login }}
+
+  # The same for a review. A failed review submits none, so the request would stay pending and
+  # can block the merge: the action withdraws it, then replaces the status comment.
+  review-failed:
+    name: Report a failed review
+    needs: [plan, review]
+    if: always() && (needs.review.result == 'failure' || needs.review.result == 'cancelled')
+    runs-on: [self-hosted, slim]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Withdraw the review request and write the failure on the status comment
+        uses: jahia/jahia-modules-action/ai-agent-failure-note@v2
+        with:
+          kind: review
+          github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
+          repository: ${{ github.repository }}
+          number: ${{ needs.plan.outputs.origin_number }}
+          job_result: ${{ needs.review.result }}
+          logs_artifact: ai-pr-review-logs
+          agent_login: ${{ inputs.agent_login }}
+          reviewer_team: engineering-ai
