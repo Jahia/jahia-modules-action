@@ -1,10 +1,12 @@
 # ai-agent-run
 
-Runs **one Claude Code agent** from the [cortex](https://github.com/Jahia/cortex) harness, the
-way every scheduled AI duty of Jahia runs it, so a new duty no longer inlines the whole
-`claude -p` invocation as a raw shell step. The calling workflow stays the duty: it writes the
-prompt, names the tool surface and passes the credentials; this action only runs the agent and
-keeps the logs.
+Runs **one agent** — a Claude Code session from the [cortex](https://github.com/Jahia/cortex)
+harness, or a Mistral Vibe session — the way every scheduled AI duty of Jahia runs it, so a new
+duty no longer inlines the whole CLI invocation as a raw shell step. The calling workflow stays
+the duty: it writes the prompt, names the tool surface and passes the credentials; this action
+only runs the agent and keeps the logs. The `harness` input picks the CLI, and the
+[`ai-agent-setup` README](../ai-agent-setup/README.md#choosing-the-harness) states how a
+workflow resolves it from the `AI_AGENT_HARNESS` organization variable.
 
 Duties with a dedicated action — [`ai-pr-review`](../ai-pr-review),
 [`ai-incident-triage`](../ai-incident-triage), [`ai-bug-scoring`](../ai-bug-scoring),
@@ -43,6 +45,24 @@ building, posting, verification) this generic runner deliberately does not.
    with no secret mask, or died before its init event.
 4. Propagates the agent's exit code, with the last stderr lines on failure.
 
+With `harness: vibe` the run step changes shape, because the two CLIs share no flag:
+
+```
+vibe --prompt-file "$LOG_DIR/agent.prompt.md" --output streaming \
+  --output-dir "$LOG_DIR" --trust [--time-limit …] [--model …]
+```
+
+Vibe takes no tool rule on the command line: `allowed_tools` and `disallowed_tools` are ignored
+(with a notice), and the tool policy of the run is the `vibe_tool_permissions` TOML fragment,
+appended to the `config.toml` of the run's `VIBE_HOME`. That home is a **fresh copy** of the
+template `ai-agent-setup` wrote (through the `VIBE_HOME_TEMPLATE` job environment variable),
+because Vibe writes its state back into the `config.toml` it runs with — the fleet of
+an internal Jahia Vibe fleet measured that, and this action copies its answer. A headless Vibe
+run keeps the `ask` policy, which refuses instead of asking, so an empty fragment leaves the
+agent its read-only defaults. The log files keep the same names and places, so the caller's
+artifact upload does not care which harness ran; the cortex checkout is only the working
+directory (no cortex skill loads outside Claude Code), and no secret-mask warning applies.
+
 ## Timeout
 
 Pass the calling job's `timeout-minutes` unchanged as `job_timeout_minutes`. The action stops
@@ -63,11 +83,13 @@ nothing here.
 
 | Name | Required | Default | Description |
 |---|---|---|---|
+| `harness` | no | `claude-code` | `claude-code` or `vibe` — pass what `ai-agent-setup` installed, from the same resolution expression |
 | `prompt` | one of the two | `''` | The request given to the agent |
 | `prompt_file` | one of the two | `''` | Path of a file holding the request (absolute, or relative to the workspace); spares the YAML quoting of a long prompt |
-| `allowed_tools` | yes | — | `--allowedTools` value: everything the agent may use, named explicitly |
-| `disallowed_tools` | no | `''` | `--disallowedTools` value; a deny rule beats an allow rule, a cloned repository's own settings included |
-| `model` | yes | — | `--model` value: a gateway alias (`opus`, `sonnet`, `haiku`) or a verbatim model name. Empty passes no `--model`, leaving the CLI default, which moves with `claude_code_version` |
+| `allowed_tools` | yes | — | `--allowedTools` value: everything the agent may use, named explicitly. A Vibe run ignores it |
+| `disallowed_tools` | no | `''` | `--disallowedTools` value; a deny rule beats an allow rule, a cloned repository's own settings included. A Vibe run ignores it |
+| `vibe_tool_permissions` | no | `''` | Vibe only: the tool policy of the run, a TOML fragment (`[tools.bash]`, `[tools.write_file]`, `[tools.edit]` tables) appended to the run's `config.toml` |
+| `model` | yes | — | `--model` value. Claude Code: a gateway alias (`opus`, `sonnet`, `haiku`) or a verbatim model name; empty passes no `--model`, leaving the CLI default, which moves with `claude_code_version`. Vibe: a model `ai-agent-setup`'s `vibe_models` declared; empty runs the first of that list |
 | `cortex_path` | yes | — | Absolute path of the cortex checkout, from `ai-agent-setup`'s `cortex_path` output |
 | `log_dir` | yes | — | Directory for `agent.prompt.md`, `agent.stream.jsonl`, `agent.stderr.log` (created, passed as `--add-dir`) — upload it as an artifact |
 | `permission_mode` | no | `dontAsk` | `--permission-mode` value; headless runs keep `dontAsk` |

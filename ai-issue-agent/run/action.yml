@@ -2,6 +2,10 @@ name: AI Issue Agent — Run
 description: Runs one Claude Code agent session from the cortex harness on one GitHub issue — pre-fetched context, a barebone prompt (the substance lives in cortex skills), the issue-agent comment protocol, and a token-free progress sidecar on the session's task comment.
 
 inputs:
+  harness:
+    description: 'Agent harness of the duty. This duty runs on Claude Code only for now: "claude-code" (and empty) is accepted, anything else is refused at once, so an organization-wide AI_AGENT_HARNESS=vibe fails loudly here instead of dying on a missing claude binary. A caller overrides the organization default by passing harness: claude-code.'
+    required: false
+    default: 'claude-code'
   issue_url:
     description: 'URL of the issue or pull request the session works (the agent derives the repository and number from it)'
     required: true
@@ -84,6 +88,17 @@ outputs:
 runs:
   using: 'composite'
   steps:
+    # The duty invokes the Claude Code CLI itself and leans on the cortex harness that only
+    # Claude Code loads: until it is ported, another harness is refused before any work starts.
+    - name: Refuse a harness this duty does not run yet
+      if: inputs.harness != '' && inputs.harness != 'claude-code'
+      shell: bash
+      env:
+        HARNESS: ${{ inputs.harness }}
+      run: |
+        echo "::error title=Unsupported harness::ai-issue-agent/run runs on Claude Code only. harness '$HARNESS' (the harness input, or the AI_AGENT_HARNESS organization variable a reusable workflow resolves) is not supported here yet: pass harness: claude-code on the caller to override the organization default."
+        exit 1
+
     - name: Prepare the log directory and the agent identity
       id: prep
       shell: bash

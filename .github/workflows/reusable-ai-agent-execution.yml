@@ -35,6 +35,11 @@ on:
         type: string
         required: false
         default: "jahia-ai"
+      harness:
+        description: "Agent harness of the session: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context, so one workflow can pin its harness while everyone else follows the organization default."
+        type: string
+        required: false
+        default: ""
       tunnel_hosts:
         description: "Internal hosts to reach through the mTLS tunnel (space-separated); must be allowlisted on IT's side."
         type: string
@@ -152,10 +157,11 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ needs.plan.outputs.claude_code_version }}
           reuse_installed_claude_code: ${{ needs.plan.outputs.reuse_claude_code }}
           skip_smoke_tests: ${{ needs.plan.outputs.skip_smoke_tests }}
@@ -165,6 +171,7 @@ jobs:
           default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
           default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
           default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          vibe_models: ${{ vars.AI_VIBE_MODELS }}
           cortex_ref: ${{ needs.plan.outputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -173,6 +180,7 @@ jobs:
         id: run
         uses: jahia/jahia-modules-action/ai-issue-agent/run@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           issue_url: ${{ needs.plan.outputs.issue_url }}
           target: ${{ needs.plan.outputs.origin_target }}
           request: ${{ inputs.prompt }}
@@ -271,11 +279,12 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         if: success() && steps.pending.outputs.eligible == 'true'
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ needs.plan.outputs.claude_code_version }}
           reuse_installed_claude_code: ${{ needs.plan.outputs.reuse_claude_code }}
           skip_smoke_tests: ${{ needs.plan.outputs.skip_smoke_tests }}
@@ -285,6 +294,7 @@ jobs:
           default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
           default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
           default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          vibe_models: ${{ vars.AI_VIBE_MODELS }}
           cortex_ref: ${{ needs.plan.outputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -305,6 +315,7 @@ jobs:
         id: review
         uses: jahia/jahia-modules-action/ai-pr-review@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           pr_url: ${{ needs.plan.outputs.issue_url }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}

@@ -1,6 +1,8 @@
 # ai-agent-setup
 
-Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) headlessly:
+Provisions a self-hosted runner to run an agent CLI headlessly: [Claude Code](https://code.claude.com)
+by default, or [Mistral Vibe](https://mistral.ai) with `harness: vibe` — see
+[Choosing the harness](#choosing-the-harness). The Claude Code path:
 
 1. Installs the Claude Code CLI (native installer, no Node.js required).
 2. Points it at the Jahia **LiteLLM gateway** by exporting `ANTHROPIC_BASE_URL`,
@@ -42,7 +44,50 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
 
 This action is **use-case agnostic**: incident triage
 ([`ai-incident-triage`](../ai-incident-triage)) is its first consumer, but any future
-Claude-on-runner duty should reuse it as-is.
+agent-on-runner duty should reuse it as-is.
+
+## Choosing the harness
+
+The `harness` input switches the CLI this action installs: `claude-code` (the default) or
+`vibe`. A composite action cannot read the `vars` context, so the choice is resolved **in the
+calling workflow**, at the first point of the pipe that can read it, with one expression every
+AI workflow of this repository uses:
+
+```yaml
+harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
+```
+
+That gives three levels, strongest first:
+
+1. **The workflow's own `harness` input** — a caller that wants one duty on a specific harness
+   passes it and ignores the organization default.
+2. **The `AI_AGENT_HARNESS` variable** — set it on the organization to move every duty at once,
+   or on one repository to move only that repository (a repository variable shadows the
+   organization's under the same name).
+3. **`claude-code`** — the default when neither says otherwise, so nothing changes for a caller
+   that never heard of the switch.
+
+With `harness: vibe` the action installs the `mistral-vibe` Python package (pinned by
+`vibe_version`) in a virtualenv of its own, and replaces the credential and telemetry steps
+with one that writes a **`VIBE_HOME` template**: a locked `config.toml` naming the provider
+(the LiteLLM gateway's OpenAI-compatible `/v1` route with the same `anthropic_base_url` and
+`anthropic_auth_token` inputs, or api.mistral.ai with the opt-in `mistral_api_key`) and the
+`vibe_models` list (the `AI_VIBE_MODELS` organization variable in the reusable workflows).
+Telemetry, updates, connectors and MCP are off in that file, following the locked worker
+template of an internal Jahia Vibe fleet. It is a template, never a running `VIBE_HOME`:
+Vibe writes state back into its `config.toml`, so each run of
+[`ai-agent-run`](../ai-agent-run) copies it to a fresh directory, through the
+`VIBE_HOME_TEMPLATE` job environment variable. The gateway connectivity check and a Vibe
+hello-world smoke test still run; the cortex-specific steps (telemetry, mise, secret mask,
+cortex-awareness check) do not — Vibe loads no cortex harness, and the checkout is only the
+agent's working directory.
+
+The generic [`ai-agent-run`](../ai-agent-run) duty runs on either harness. The dedicated
+duties — [`ai-pr-review`](../ai-pr-review), [`ai-incident-triage`](../ai-incident-triage),
+[`ai-bug-scoring`](../ai-bug-scoring), `ai-issue-agent` — invoke the Claude Code CLI themselves
+and lean on cortex skills, so each refuses any other harness at its first step until it is
+ported; an organization-wide `AI_AGENT_HARNESS: vibe` therefore fails those duties loudly
+instead of half-running them, and a caller pins them back with `harness: claude-code`.
 
 ## Requirements
 
@@ -58,7 +103,11 @@ Claude-on-runner duty should reuse it as-is.
 
 | Name | Required | Default | Description |
 |---|---|---|---|
+| `harness` | no | `claude-code` | `claude-code` or `vibe` — see [Choosing the harness](#choosing-the-harness) |
 | `claude_code_version` | no | `stable` | Claude Code version to install (a specific version like `2.1.89`, or `stable` / `latest`) |
+| `vibe_version` | no | `latest` | Version of the `mistral-vibe` package to install with `harness: vibe` (a pip version like `3.1.4`, or `latest`) |
+| `vibe_models` | no | `''` | Comma-separated model names a Vibe agent may run on; the first is the default of a run that names none. Required with `harness: vibe` — the reusable workflows pass `vars.AI_VIBE_MODELS` |
+| `mistral_api_key` | no | `''` | Opt-in, `harness: vibe` only. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way `claude_code_oauth_token` short-circuits the gateway for Claude Code |
 | `claude_code_oauth_token` | no | `''` | Opt-in. A Claude subscription OAuth token from `claude setup-token`. When set, Claude Code talks to Anthropic with it and the two gateway inputs below are ignored. Every reusable workflow passes `secrets.CLAUDE_CODE_OAUTH_TOKEN`, so a repository opts in by holding that secret — see [Using a subscription token instead of the gateway](#using-a-subscription-token-instead-of-the-gateway) |
 | `anthropic_base_url` | yes\* | — | Base URL of the Anthropic-compatible gateway (LiteLLM) |
 | `anthropic_auth_token` | yes\* | — | Auth token for the gateway. Each duty passes **its own** key — see [Gateway keys are per duty](#gateway-keys-are-per-duty) |
@@ -78,7 +127,10 @@ Claude-on-runner duty should reuse it as-is.
 | Name | Description |
 |---|---|
 | `cortex_path` | Absolute path of the cortex checkout |
-| `claude_version` | Version of the Claude Code CLI that was installed |
+| `claude_version` | Version of the Claude Code CLI that was installed (empty with `harness: vibe`) |
+| `harness` | The harness that was installed: `claude-code` or `vibe` |
+| `vibe_version` | Version of the Vibe CLI that was installed (empty with `harness: claude-code`) |
+| `vibe_home_template` | Path of the `VIBE_HOME` template (empty with `harness: claude-code`); also exported as the `VIBE_HOME_TEMPLATE` job environment variable, which `ai-agent-run` reads |
 
 ## Gateway keys are per duty
 
