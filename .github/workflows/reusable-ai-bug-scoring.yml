@@ -56,6 +56,11 @@ on:
         type: string
         required: false
         default: "stable"
+      harness:
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context. The duty refuses a harness it is not ported to."
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
     inputs:
       dry_run:
@@ -93,6 +98,11 @@ on:
         type: string
         required: false
         default: "stable"
+      harness:
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code. The duty refuses a harness it is not ported to."
+        type: string
+        required: false
+        default: ""
 
 jobs:
   select-bugs:
@@ -146,10 +156,11 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ inputs.claude_code_version }}
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN }}
@@ -164,6 +175,7 @@ jobs:
       - name: Score the bugs
         uses: jahia/jahia-modules-action/ai-bug-scoring@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           bugs: ${{ needs.select-bugs.outputs.bugs }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           field_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}

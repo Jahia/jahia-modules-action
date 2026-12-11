@@ -1,18 +1,29 @@
 # Live test of the ai-agent-run composite action: dispatch it, and the run fails unless the
 # agent wrote the file the prompt names. The mTLS broker serves dispatch runs of this
 # repository, so the test runs here and not in a consumer. The checkout and the local
-# ./ai-agent-run reference follow the dispatched ref, so dispatching a branch tests the
-# branch's version of the action; the tunnel and the setup stay on the released @v2.
+# ./ai-agent-setup and ./ai-agent-run references follow the dispatched ref, so dispatching a
+# branch tests the branch's version of both actions; the tunnel stays on the released @v2.
 name: Test ai-agent-run
 
 on:
   workflow_dispatch:
     inputs:
+      harness:
+        description: "Agent harness of the run: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization variable, then to claude-code."
+        type: choice
+        options: ["", "claude-code", "vibe"]
+        required: false
+        default: ""
       model:
-        description: "Model the agent runs on (an opus/sonnet/haiku alias the LiteLLM gateway maps)"
+        description: "Model the agent runs on (for claude-code an opus/sonnet/haiku alias the LiteLLM gateway maps; for vibe a model of vibe_models, or empty for its first entry)"
         type: string
         required: false
         default: "sonnet"
+      vibe_models:
+        description: "With harness vibe: comma-separated model names the gateway serves on its OpenAI-compatible route, first is the default. Empty falls back to the AI_VIBE_MODELS organization variable."
+        type: string
+        required: false
+        default: ""
       claude_code_version:
         description: "Claude Code CLI version to install"
         type: string
@@ -49,10 +60,11 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
+        uses: ./ai-agent-setup
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ inputs.claude_code_version }}
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN }}
@@ -60,6 +72,7 @@ jobs:
           default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
           default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
           default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          vibe_models: ${{ inputs.vibe_models || vars.AI_VIBE_MODELS }}
           cortex_ref: ${{ inputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -68,10 +81,19 @@ jobs:
         id: run
         uses: ./ai-agent-run
         with:
-          prompt: "Write a haiku about scheduled CI agents to ${{ runner.temp }}/agent-run-test/haiku.md with the Write tool, then stop. Do nothing else."
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
+          prompt: "Write a haiku about scheduled CI agents to ${{ runner.temp }}/agent-run-test/haiku.md, then stop. Do nothing else."
           # runner.temp is absolute, so the single leading / renders the // of an absolute
           # path rule; a second slash here renders /// and the rule never matches.
           allowed_tools: "Write(/${{ runner.temp }}/agent-run-test/**)"
+          # The Vibe twin of the allowed_tools rule above: its tool policy lives in the
+          # config.toml of the run's VIBE_HOME, and the ask policy refuses everything else.
+          vibe_tool_permissions: |
+            [tools.write_file]
+            permission = "ask"
+            allowlist = [
+                "${{ runner.temp }}/agent-run-test/*",
+            ]
           model: ${{ inputs.model }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/agent-run-test

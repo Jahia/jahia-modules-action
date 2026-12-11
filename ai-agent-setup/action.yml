@@ -1,7 +1,11 @@
 name: AI Agent Setup
-description: Install the Claude Code CLI on a self-hosted runner, point it at the Jahia LiteLLM gateway (or at Anthropic, with an OAuth token), and clone the cortex agentic harness
+description: Install the agent harness on a self-hosted runner — Claude Code (default) or Mistral Vibe — point it at the Jahia LiteLLM gateway (or at its vendor, with an opt-in credential), and clone the cortex agentic harness
 
 inputs:
+  harness:
+    description: 'Agent harness to install: "claude-code" (default) or "vibe" (the Mistral CLI). A workflow resolves it as `inputs.harness || vars.AI_AGENT_HARNESS || ''claude-code''`, because a composite action cannot read the vars context itself. With "vibe", vibe_models is required, and the credential is mistral_api_key or the gateway pair.'
+    required: false
+    default: 'claude-code'
   claude_code_version:
     description: 'Claude Code version to install (a specific version like 2.1.89, or "stable" / "latest")'
     required: false
@@ -11,11 +15,23 @@ inputs:
     required: false
     default: ''
   anthropic_base_url:
-    description: 'Base URL of the Anthropic-compatible gateway (LiteLLM). Required unless claude_code_oauth_token is set.'
+    description: 'Base URL of the LiteLLM gateway. For Claude Code it is the Anthropic-compatible endpoint; for Vibe the action appends /v1 for the OpenAI-compatible endpoint of the same gateway. Required unless the harness''s opt-in credential (claude_code_oauth_token or mistral_api_key) is set.'
     required: false
     default: ''
   anthropic_auth_token:
-    description: 'Auth token for the gateway. Required unless claude_code_oauth_token is set.'
+    description: 'Auth token for the gateway, whichever harness talks to it. Required unless the harness''s opt-in credential is set.'
+    required: false
+    default: ''
+  vibe_version:
+    description: 'Version of the mistral-vibe package to install when harness is "vibe" (a pip version like 3.1.4, or "latest")'
+    required: false
+    default: 'latest'
+  vibe_models:
+    description: 'Comma-separated model names a Vibe agent may run on: names the gateway serves on its OpenAI-compatible route (or Mistral model names with mistral_api_key). Required when harness is "vibe". Vibe runs only a model its config.toml declares, so this list is the whole choice ai-agent-run''s model input picks from; the first name is the default of a run that names none.'
+    required: false
+    default: ''
+  mistral_api_key:
+    description: 'Opt-in, harness "vibe" only. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the same way claude_code_oauth_token short-circuits the gateway for Claude Code. Leave it empty to use the gateway.'
     required: false
     default: ''
   default_opus_model:
@@ -63,13 +79,41 @@ outputs:
     description: 'Absolute path of the cortex checkout'
     value: ${{ steps.paths.outputs.cortex_path }}
   claude_version:
-    description: 'Version of the Claude Code CLI that was installed'
+    description: 'Version of the Claude Code CLI that was installed (empty when harness is "vibe")'
     value: ${{ steps.paths.outputs.claude_version }}
+  harness:
+    description: 'The harness that was installed, as validated: claude-code or vibe'
+    value: ${{ steps.paths.outputs.harness }}
+  vibe_version:
+    description: 'Version of the Vibe CLI that was installed (empty when harness is "claude-code")'
+    value: ${{ steps.paths.outputs.vibe_version }}
+  vibe_home_template:
+    description: 'Path of the VIBE_HOME template this action wrote (empty when harness is "claude-code"). Vibe rewrites the config.toml of the VIBE_HOME it runs with, so each run copies the template to a fresh directory — ai-agent-run does, through the VIBE_HOME_TEMPLATE job environment variable this action also exports.'
+    value: ${{ steps.paths.outputs.vibe_home_template }}
 
 runs:
   using: 'composite'
   steps:
+    # Fail on a typo before anything installs: every later step trusts this value.
+    - name: Validate the harness choice
+      shell: bash
+      env:
+        HARNESS: ${{ inputs.harness }}
+        VIBE_MODELS: ${{ inputs.vibe_models }}
+      run: |
+        case "$HARNESS" in
+          claude-code|vibe) echo "Agent harness: $HARNESS" ;;
+          *)
+            echo "::error title=Unknown harness::harness '$HARNESS' is not one of claude-code, vibe. Check the harness input of the calling workflow, or the AI_AGENT_HARNESS organization variable it falls back to."
+            exit 1 ;;
+        esac
+        if [ "$HARNESS" = "vibe" ] && [ -z "$VIBE_MODELS" ]; then
+          echo "::error title=No Vibe models::harness 'vibe' needs vibe_models: comma-separated model names the gateway serves on its OpenAI-compatible route (the AI_VIBE_MODELS organization variable in the reusable workflows), or Mistral model names with mistral_api_key."
+          exit 1
+        fi
+
     - name: Install Claude Code CLI
+      if: inputs.harness == 'claude-code'
       shell: bash
       env:
         WANTED_VERSION: ${{ inputs.claude_code_version }}
@@ -98,7 +142,30 @@ runs:
         curl -fsSL https://claude.ai/install.sh | bash -s -- ${WANTED_VERSION}
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+    # Vibe is a Python package (mistral-vibe), so it gets a virtualenv of its own instead of a
+    # curl installer: the runner's Python stays untouched, and the pin is a pip version.
+    - name: Install the Vibe CLI
+      if: inputs.harness == 'vibe'
+      shell: bash
+      env:
+        WANTED_VERSION: ${{ inputs.vibe_version }}
+      run: |
+        case "$WANTED_VERSION" in
+          latest|"") SPEC="mistral-vibe" ;;
+          *) SPEC="mistral-vibe==${WANTED_VERSION}" ;;
+        esac
+        echo "::group::Installing $SPEC"
+        python3 -m venv "$HOME/.vibe-venv"
+        "$HOME/.vibe-venv/bin/pip" install --quiet --upgrade pip
+        "$HOME/.vibe-venv/bin/pip" install --quiet "$SPEC"
+        echo "::endgroup::"
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$HOME/.vibe-venv/bin/vibe" "$HOME/.local/bin/vibe"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        "$HOME/.local/bin/vibe" --version
+
     - name: Configure Claude Code credentials
+      if: inputs.harness == 'claude-code'
       shell: bash
       env:
         OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
@@ -149,9 +216,109 @@ runs:
           echo "ANTHROPIC_DEFAULT_HAIKU_MODEL=${{ inputs.default_haiku_model }}" >> "$GITHUB_ENV"
         fi
 
+    # Vibe reads its provider from the config.toml of its VIBE_HOME, not from the environment.
+    # This step writes that file once, as a TEMPLATE: Vibe rewrites the config.toml of the
+    # VIBE_HOME it runs with (a model change is saved back, and it edits tool lists), so a run
+    # that reused a home could start with another run's state. Each run therefore copies the
+    # template to a fresh directory — ai-agent-run does. The locked keys follow the Vibe
+    # templates of an internal Jahia Vibe fleet: telemetry, updates, connectors and MCP off, so
+    # a CI agent calls the model and nothing else.
+    - name: Configure the Vibe provider and write the VIBE_HOME template
+      if: inputs.harness == 'vibe'
+      shell: bash
+      env:
+        MISTRAL_KEY: ${{ inputs.mistral_api_key }}
+        GATEWAY_URL: ${{ inputs.anthropic_base_url }}
+        GATEWAY_TOKEN: ${{ inputs.anthropic_auth_token }}
+        VIBE_MODELS: ${{ inputs.vibe_models }}
+      run: |
+        # The model names land inside quoted TOML strings: refuse anything that could not be
+        # a model name before it can break the file. Spaces around the commas are dropped.
+        MODELS_COMPACT=${VIBE_MODELS// /}
+        case "$MODELS_COMPACT" in
+          *[!A-Za-z0-9.,_:/-]*)
+            echo "::error::vibe_models '$VIBE_MODELS' holds a character no model name uses"
+            exit 1 ;;
+        esac
+        if [ -n "$MISTRAL_KEY" ]; then
+          case "$MISTRAL_KEY" in
+            *$'\n'*|*$'\r'*)
+              echo "::error::mistral_api_key holds a line break, so it cannot be a key"
+              exit 1 ;;
+          esac
+          echo "::add-mask::$MISTRAL_KEY"
+          echo "MISTRAL_API_KEY=$MISTRAL_KEY" >> "$GITHUB_ENV"
+          PROVIDER_NAME="mistral"
+          API_BASE="https://api.mistral.ai/v1"
+          KEY_VAR="MISTRAL_API_KEY"
+          BACKEND="mistral"
+          echo "::notice title=Vibe credentials::Vibe uses the mistral_api_key of this repository and talks to api.mistral.ai directly. The LiteLLM gateway is not used."
+        else
+          if [ -z "$GATEWAY_URL" ] || [ -z "$GATEWAY_TOKEN" ]; then
+            echo "::error::No Vibe credentials: set mistral_api_key, or both anthropic_base_url and anthropic_auth_token"
+            exit 1
+          fi
+          echo "VIBE_API_KEY=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
+          PROVIDER_NAME="jahia-litellm"
+          API_BASE="${GATEWAY_URL%/}/v1"
+          KEY_VAR="VIBE_API_KEY"
+          BACKEND="generic"
+        fi
+        # The first name of the list is the default of a run that names no model.
+        IFS=',' read -r -a MODELS <<< "$MODELS_COMPACT"
+        CLEANED=()
+        for M in "${MODELS[@]}"; do
+          [ -n "$M" ] && CLEANED+=("$M")
+        done
+        if [ "${#CLEANED[@]}" -eq 0 ]; then
+          echo "::error::vibe_models '$VIBE_MODELS' names no model"
+          exit 1
+        fi
+        TEMPLATE_DIR="$RUNNER_TEMP/vibe-home-template"
+        mkdir -p "$TEMPLATE_DIR"
+        {
+          echo '# Written by ai-agent-setup. A run never uses this directory as its VIBE_HOME:'
+          echo '# it copies it to a fresh one, because Vibe writes its state back into config.toml.'
+          echo "active_model = \"${CLEANED[0]}\""
+          echo 'allowed_models = ['
+          for M in "${CLEANED[@]}"; do echo "    \"$M\","; done
+          echo ']'
+          echo 'default_approval_policy = "ask"'
+          echo 'enable_telemetry = false'
+          echo 'enable_otel = false'
+          echo 'enable_update_checks = false'
+          echo 'enable_auto_update = false'
+          echo 'enable_connectors = false'
+          echo 'enable_mcp = false'
+          echo 'enable_pr_monitoring = false'
+          echo 'enable_notifications = false'
+          echo 'bypass_tool_permissions = false'
+          echo 'enable_auto_approve = false'
+          echo ''
+          echo '[[providers]]'
+          echo "name = \"$PROVIDER_NAME\""
+          echo "api_base = \"$API_BASE\""
+          echo "api_key_env_var = \"$KEY_VAR\""
+          echo "backend = \"$BACKEND\""
+          echo 'api_style = "openai"'
+          for M in "${CLEANED[@]}"; do
+            echo ''
+            echo '[[models]]'
+            echo "name = \"$M\""
+            echo "provider = \"$PROVIDER_NAME\""
+            echo "alias = \"$M\""
+            echo "display_name = \"$M ($PROVIDER_NAME)\""
+          done
+        } > "$TEMPLATE_DIR/config.toml"
+        echo "VIBE_HOME_TEMPLATE=$TEMPLATE_DIR" >> "$GITHUB_ENV"
+        echo "VIBE_HOME template written to $TEMPLATE_DIR/config.toml (provider: $PROVIDER_NAME, models: ${CLEANED[*]})"
+
     - name: Verify gateway connectivity
-      # The opt-in OAuth path does not use the gateway, so it has nothing to reach.
-      if: inputs.claude_code_oauth_token == ''
+      # The opt-in credentials (Claude OAuth token, Mistral API key) do not use the gateway,
+      # so their routes have nothing to reach here.
+      if: >-
+        (inputs.harness == 'claude-code' && inputs.claude_code_oauth_token == '') ||
+        (inputs.harness == 'vibe' && inputs.mistral_api_key == '')
       shell: bash
       run: |
         GATEWAY_HOST=$(echo "${{ inputs.anthropic_base_url }}" | sed -E 's|^[a-z]+://([^/:]+).*|\1|')
@@ -186,7 +353,10 @@ runs:
         path: ${{ inputs.cortex_path }}
         persist-credentials: false
 
+    # The telemetry layer is Claude Code's exporter, and the .env credential is read by the
+    # cortex harness that only Claude Code loads: a Vibe run has no use for either.
     - name: Configure the cortex harness environment
+      if: inputs.harness == 'claude-code'
       shell: bash
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
       env:
@@ -231,7 +401,11 @@ runs:
         } >> "$GITHUB_ENV"
         echo "Telemetry launch environment exported to the job"
 
+    # Claude Code only: mise is what makes the cortex harness's fail-closed write guards run,
+    # and a Vibe session loads none of that harness — the checkout is only its working
+    # directory, so the minutes of `mise install` would buy it nothing.
     - name: Install mise and the programs the cortex harness pins
+      if: inputs.harness == 'claude-code'
       shell: bash
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
       run: |
@@ -261,6 +435,7 @@ runs:
     # The cortex-secret-mask mod masks a credential in the output of a tool before the model
     # reads it. The README of ai-agent-setup states what it covers and when a step warns.
     - name: Prepare the secret mask of the agent sessions
+      if: inputs.harness == 'claude-code'
       shell: bash
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
       run: |
@@ -305,13 +480,21 @@ runs:
     - name: Verify installation and prerequisites
       id: paths
       shell: bash
+      env:
+        HARNESS: ${{ inputs.harness }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
-        CLAUDE_VERSION=$(claude --version)
-        echo "Claude Code CLI installed: $CLAUDE_VERSION"
-        # Pre-trust the cortex checkout: without this, Claude Code ignores the
-        # permissions carried by the repository's own .claude/settings.json.
-        CORTEX_PATH="${{ github.workspace }}/${{ inputs.cortex_path }}" python3 - <<'EOF'
+        CLAUDE_VERSION=""
+        VIBE_VERSION=""
+        if [ "$HARNESS" = "vibe" ]; then
+          VIBE_VERSION=$(vibe --version)
+          echo "Vibe CLI installed: $VIBE_VERSION"
+        else
+          CLAUDE_VERSION=$(claude --version)
+          echo "Claude Code CLI installed: $CLAUDE_VERSION"
+          # Pre-trust the cortex checkout: without this, Claude Code ignores the
+          # permissions carried by the repository's own .claude/settings.json.
+          CORTEX_PATH="${{ github.workspace }}/${{ inputs.cortex_path }}" python3 - <<'EOF'
         import json, os
         path = os.path.expanduser('~/.claude.json')
         config = {}
@@ -323,6 +506,7 @@ runs:
         with open(path, 'w', encoding='utf-8') as fh:
             json.dump(config, fh)
         EOF
+        fi
         # Ephemeral runners provide a fresh image every run: prerequisites must come from
         # the image itself. Warn (do not fail) so the calling use case decides what is fatal.
         for bin in git python3 unzip gh; do
@@ -330,11 +514,14 @@ runs:
         done
         echo "cortex_path=${{ github.workspace }}/${{ inputs.cortex_path }}" >> "$GITHUB_OUTPUT"
         echo "claude_version=$CLAUDE_VERSION" >> "$GITHUB_OUTPUT"
+        echo "harness=$HARNESS" >> "$GITHUB_OUTPUT"
+        echo "vibe_version=$VIBE_VERSION" >> "$GITHUB_OUTPUT"
+        echo "vibe_home_template=${VIBE_HOME_TEMPLATE:-}" >> "$GITHUB_OUTPUT"
 
     # A real end-to-end round trip (CLI -> gateway -> model): auth, model aliases and the
     # network path are all exercised, so a broken setup fails HERE, not mid-agent-run.
     - name: Smoke-test the model gateway (hello world)
-      if: inputs.skip_smoke_tests != 'true'
+      if: inputs.harness == 'claude-code' && inputs.skip_smoke_tests != 'true'
       shell: bash
       run: |
         export PATH="$HOME/.local/bin:$PATH"
@@ -362,7 +549,7 @@ runs:
     # description — the coupling that turned a healthy harness red when the model named a skill that
     # does not exist. The token is a contract with Jahia/cortex; see its ADR-0017.
     - name: Verify the agent sees the cortex harness
-      if: inputs.skip_smoke_tests != 'true'
+      if: inputs.harness == 'claude-code' && inputs.skip_smoke_tests != 'true'
       shell: bash
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
       run: |
@@ -382,3 +569,29 @@ runs:
             sys.exit(1)
         print('Cortex harness OK — cortex-selftest token returned')
         "
+
+    # The Vibe counterpart of the hello world: one real round trip (CLI -> provider -> model),
+    # so auth, the provider block and the network path fail HERE, not mid-agent-run. No cortex
+    # check follows: Vibe loads no cortex harness. The run uses a throwaway copy of the
+    # VIBE_HOME template, because Vibe writes its state back into the config.toml it runs with.
+    - name: Smoke-test the Vibe provider (hello world)
+      if: inputs.harness == 'vibe' && inputs.skip_smoke_tests != 'true'
+      shell: bash
+      run: |
+        export PATH="$HOME/.local/bin:$PATH"
+        SMOKE_DIR=$(mktemp -d "$RUNNER_TEMP/vibe-smoke.XXXXXX")
+        cp -R "$VIBE_HOME_TEMPLATE" "$SMOKE_DIR/home"
+        printf 'Reply with exactly one word: ok\n' > "$SMOKE_DIR/prompt.txt"
+        OUTPUT=$(cd "$SMOKE_DIR" && VIBE_HOME="$SMOKE_DIR/home" timeout 300 \
+          vibe --prompt-file "$SMOKE_DIR/prompt.txt" --output streaming --output-dir "$SMOKE_DIR/out" --trust \
+          2> "$SMOKE_DIR/stderr.log") || {
+          echo "::error::Vibe smoke test failed — the agent cannot reach the model through its provider"
+          tail -5 "$SMOKE_DIR/stderr.log" || true
+          exit 1
+        }
+        if [ -z "$OUTPUT" ]; then
+          echo "::error::Vibe smoke test produced no output — last stderr lines follow"
+          tail -5 "$SMOKE_DIR/stderr.log" || true
+          exit 1
+        fi
+        echo "Hello-world OK — $(printf '%s' "$OUTPUT" | wc -l | tr -d ' ') stream events"
