@@ -1,4 +1,4 @@
-# A Workflow to test the VPN tunnel on ubuntu-latest and self-hosted instances.
+# A Workflow to test the VPN tunnel on the slim and default self-hosted pools.
 # See 
 name: Test VPN tunnel
 
@@ -9,17 +9,17 @@ jobs:
   # Establish a VPN but tries to connect to a public URL
   # This workflow should PASS
   direct-ul-good-url:
-    runs-on: ubuntu-latest 
+    runs-on: [self-hosted, slim]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:
           config-base64: ${{ secrets.JC_WIREGUARD_VPN }}
           canary-url: https://www.github.com
   
-  # Establish a VPN on "ubuntu-latest" and tries to connect to an invalid URL
+  # Establish a VPN on the slim pool and tries to connect to an invalid URL
   # This workflow should FAIL
   vpn-ul-wrong-url:
-    runs-on: ubuntu-latest 
+    runs-on: [self-hosted, slim]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:
@@ -29,27 +29,27 @@ jobs:
   # Establish a VPN and tries to connect to an valid URL
   # This workflow should PASS
   vpn-ul-good-url:
-    runs-on: ubuntu-latest 
+    runs-on: [self-hosted, slim]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:
           config-base64: ${{ secrets.JC_WIREGUARD_VPN }}
           canary-url: https://app.dev.j.jahia.com
 
-  # Establish a VPN on "self-hosted" and tries to connect to an invalid URL
+  # Establish a VPN on the default pool and tries to connect to an invalid URL
   # This workflow should FAIL
   vpn-sh-wrong-url:
-    runs-on: self-hosted
+    runs-on: [self-hosted, default]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:
           config-base64: ${{ secrets.JC_WIREGUARD_VPN }}
           canary-url: https://app.dev.j.rjahia.com
 
-  # Establish a VPN on "self-hosted" and tries to connect to an valid URL
+  # Establish a VPN on the default pool and tries to connect to an valid URL
   # This workflow should PASS
   vpn-sh-good-url:
-    runs-on: self-hosted
+    runs-on: [self-hosted, default]
     steps:
       - uses: jahia/jahia-modules-action/vpn-tunnel@v2
         with:
@@ -60,7 +60,7 @@ jobs:
   # This is not supported and known to not be working
   # This workflow should FAIL
   vpn-sh-good-url-container:
-    runs-on: self-hosted
+    runs-on: [self-hosted, default]
     container:
       image: ghcr.io/jahia/jahia-docker-mvn-cache:11-jdk-noble-mvn-loaded
       credentials:

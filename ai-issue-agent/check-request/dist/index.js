@@ -30061,7 +30061,6 @@ const run = async () => {
     const repository = core.getInput('repository') || (process.env.GITHUB_REPOSITORY ?? '');
     const issueNumber = Number(core.getInput('issue_number', { required: true }));
     const agentLogin = core.getInput('agent_login') || 'jahia-ai';
-    const budgetSeconds = Number(core.getInput('budget_seconds') || '7200');
     const timeoutJobMinutes = Number(core.getInput('timeout_job') || '30');
     const [owner = '', repo = ''] = repository.split('/');
     const key = `${repository}#${String(issueNumber)}`;
@@ -30102,28 +30101,9 @@ const run = async () => {
         }
         core.warning(`${key}: reclaiming a stale lock held by ${state.lock.runUrl}`);
     }
-    if (state && comment && state.ledgerSeconds >= state.budgetSeconds) {
-        core.setOutput('eligible', 'false');
-        core.notice(`${key}: refusing — the issue's agent budget is exhausted (${String(state.ledgerSeconds)}s of ${String(state.budgetSeconds)}s)`);
-        // == null: a pre-existing state block may simply lack the field (undefined at runtime)
-        if (state.budgetExhaustedNotedAt == null) {
-            // Note the exhaustion in the visible summary exactly once; later refusals stay silent.
-            const noted = { ...state, lock: null, budgetExhaustedNotedAt: now.toISOString() };
-            await octokit.rest.issues.updateComment({
-                owner,
-                repo,
-                comment_id: comment.id,
-                body: (0, renderStateBlock_1.renderStateBlock)(noted),
-            });
-        }
-        return;
-    }
     const base = state ?? {
         version: 1,
-        budgetSeconds,
-        ledgerSeconds: 0,
         firstRunAt: now.toISOString(),
-        budgetExhaustedNotedAt: null,
         lock: null,
         sessions: [],
     };
@@ -30210,14 +30190,12 @@ const run = async () => {
             core.warning(`${key}: could not create the '${ESCALATION_LABEL}' label — ${error instanceof Error ? error.message : String(error)}`);
         }
     }
-    const remaining = next.budgetSeconds - next.ledgerSeconds;
     core.setOutput('eligible', 'true');
-    core.setOutput('remaining_seconds', String(remaining));
     core.setOutput('session_index', String(next.sessions.length));
     core.setOutput('trigger', evaluation.trigger);
     core.setOutput('target', evaluation.target ?? 'issue');
     core.setOutput('comment_id', String(commentId));
-    core.info(`${key}: session #${String(next.sessions.length)} is owed (trigger: ${evaluation.trigger}, remaining budget: ${String(remaining)}s)`);
+    core.info(`${key}: session #${String(next.sessions.length)} is owed (trigger: ${evaluation.trigger})`);
 };
 void run().catch((error) => {
     core.setFailed(error instanceof Error ? error.message : String(error));
@@ -30316,10 +30294,7 @@ const parseStateBlock = (body) => {
         if (typeof parsed !== 'object' || parsed === null)
             return null;
         const candidate = parsed;
-        if (candidate.version !== 1 ||
-            typeof candidate.budgetSeconds !== 'number' ||
-            typeof candidate.ledgerSeconds !== 'number' ||
-            !Array.isArray(candidate.sessions)) {
+        if (candidate.version !== 1 || !Array.isArray(candidate.sessions)) {
             return null;
         }
         return candidate;
@@ -30380,11 +30355,7 @@ const renderStateBlock = (state) => {
     if (rows.length > 0) {
         lines.push('', '| Session | Trigger | Started (UTC) | Duration | Outcome |', '|---|---|---|---|---|', ...rows);
     }
-    lines.push('', `**Budget used**: ${(0, formatDuration_1.formatDuration)(state.ledgerSeconds)} of ${(0, formatDuration_1.formatDuration)(state.budgetSeconds)} (cumulative, across all sessions)`);
-    if (state.budgetExhaustedNotedAt !== null) {
-        lines.push('', '⛔ The agent budget for this issue is exhausted — no further sessions will start.');
-    }
-    lines.push('', `_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date. The ${(0, formatDuration_1.formatDuration)(state.budgetSeconds)} budget is set in the action configuration and can be changed._`);
+    lines.push('', '_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date._');
     return lines.join('\n');
 };
 exports.renderStateBlock = renderStateBlock;

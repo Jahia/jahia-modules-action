@@ -1,0 +1,123 @@
+// Write the failure of an AI job on the comment that follows its work, from a job that runs
+// after it. A job that runs after it still writes when the AI job hit its timeout or lost its
+// runner, which no step of the AI job survives. The note counts the HTTP 429 answers of the
+// model gateway, read from the stream file of the logs artifact.
+//
+// Two kinds of comment:
+// - review: the sticky status comment of ai-pr-review, found by its marker, and created when
+//   it is gone.
+// - session: the task comment of the issue agent, found by the marker bound to the run id. The
+//   note replaces the progress lines of the sidecar, so the work the agent wrote stays. With no
+//   task comment, the agent died before it wrote one, and the note is a new comment with a
+//   marker of its own, so a re-run of the agent never takes it for its task comment.
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { withProgress } from '../../ai-issue-agent/run/src/progress-body.mjs'
+import { formatRateLimits, newTally, tallyStream } from './rate-limits.mjs'
+
+// The tally of every *.stream.jsonl under the directory, or null with no stream file.
+export function tallyLogs(dir) {
+  const files = []
+  const walk = (path) => {
+    let entries
+    try { entries = readdirSync(path) } catch { return }
+    for (const name of entries) {
+      const child = join(path, name)
+      if (statSync(child).isDirectory()) walk(child)
+      else if (name.endsWith('.stream.jsonl')) files.push(child)
+    }
+  }
+  if (dir) walk(dir)
+  if (!files.length) return null
+  const tally = newTally()
+  for (const file of files) {
+    const one = tallyStream(readFileSync(file, 'utf-8'))
+    for (const key of Object.keys(tally)) tally[key] += one[key]
+  }
+  return tally
+}
+
+const OUTCOMES = { failure: 'failed', cancelled: 'was cancelled or timed out' }
+
+export function buildNote({ kind, jobResult, runUrl, tally, agentLogin, logsArtifact }) {
+  const outcome = OUTCOMES[jobResult] ?? `ended with the result \`${jobResult}\``
+  const lines = []
+  if (kind === 'review') {
+    lines.push(`⚠️ The [review run](${runUrl}) ${outcome} before a review could be submitted. ` +
+      `\`${agentLogin}\` was removed as a reviewer so the pending request does not block this pull request; ` +
+      'add it back as a reviewer at any time to run the review again.')
+  } else {
+    lines.push(`⚠️ The [session run](${runUrl}) ${outcome}, so the request did not complete.`)
+  }
+  lines.push('')
+  const rateLimits = formatRateLimits(tally)
+  if (!tally) {
+    lines.push(`No \`${logsArtifact}\` artifact was uploaded, so the HTTP 429 (rate limit) errors could not be counted.`)
+  } else if (!rateLimits) {
+    lines.push('The session logs show no HTTP 429 (rate limit) error.')
+  } else {
+    lines.push(rateLimits)
+    if (tally.rejected) {
+      lines.push('', 'The model gateway rejected requests for lack of capacity, which can explain the failure: ' +
+        'retry later, the cause is likely not in this thread.')
+    }
+  }
+  if (tally) lines.push('', `The run's \`${logsArtifact}\` artifact has the detail.`)
+  return lines.join('\n')
+}
+
+// A failed review submits no review, so the request would stay pending, and a pending request
+// can block the merge. Best-effort: the note must still be written when GitHub refuses. The
+// team is withdrawn with the reviewer, and the reviewer alone when the team is not requested.
+async function withdrawReviewRequest({ github, core, owner, repo, number, reviewer, team }) {
+  const pull_number = number
+  try {
+    await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number,
+      reviewers: [reviewer], team_reviewers: team ? [team] : [] })
+    core.info(`withdrew the review request of ${reviewer}${team ? ` and of team ${team}` : ''}`)
+  } catch (error) {
+    core.info(`withdrawal with the team refused (${error.message}): withdrawing the reviewer alone`)
+    try {
+      await github.rest.pulls.removeRequestedReviewers({ owner, repo, pull_number, reviewers: [reviewer] })
+      core.info(`withdrew the review request of ${reviewer}`)
+    } catch (again) { core.warning(`no review request withdrawn: ${again.message}`) }
+  }
+}
+
+// env: KIND, REPOSITORY, NUMBER, JOB_RESULT, AGENT_LOGIN, REVIEWER_TEAM, LOGS_ARTIFACT, LOGS_DIR,
+// STATUS_MARKER and the GITHUB_* variables of the runner.
+export async function postFailureNote({ github, core, env = process.env }) {
+  const [owner, repo] = env.REPOSITORY.split('/')
+  const number = Number(env.NUMBER)
+  const runUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
+  const tally = tallyLogs(env.LOGS_DIR)
+  core.info(`HTTP 429 tally: ${tally ? JSON.stringify(tally) : 'no stream file'}`)
+  const note = buildNote({ kind: env.KIND, jobResult: env.JOB_RESULT, runUrl, tally,
+    agentLogin: env.AGENT_LOGIN, logsArtifact: env.LOGS_ARTIFACT })
+  const comments = await github.paginate(github.rest.issues.listComments,
+    { owner, repo, issue_number: number, per_page: 100 })
+
+  if (env.KIND === 'review') {
+    await withdrawReviewRequest({ github, core, owner, repo, number, reviewer: env.AGENT_LOGIN, team: env.REVIEWER_TEAM })
+    // The marker stays the last line: it is how the sticky-comment steps find the comment.
+    const marker = env.STATUS_MARKER
+    const body = `${note}\n${marker}`
+    const sticky = comments.find((comment) => (comment.body ?? '').includes(marker))
+    if (sticky) await github.rest.issues.updateComment({ owner, repo, comment_id: sticky.id, body })
+    else await github.rest.issues.createComment({ owner, repo, issue_number: number, body })
+    core.info(`${sticky ? 'updated' : 'created'} the status comment of ${env.REPOSITORY}#${number}`)
+    return
+  }
+
+  const taskMarker = `<!-- cortex-issue-agent-task run:${env.GITHUB_RUN_ID} -->`
+  const task = comments.find((comment) => (comment.body ?? '').includes(taskMarker))
+  if (task) {
+    await github.rest.issues.updateComment({ owner, repo, comment_id: task.id, body: withProgress(task.body, note) })
+    core.info(`wrote the failure on the task comment of ${env.REPOSITORY}#${number}`)
+  } else {
+    const body = `${note}\n<!-- jahia-ai-failure-note run:${env.GITHUB_RUN_ID} -->`
+    await github.rest.issues.createComment({ owner, repo, issue_number: number, body })
+    core.info(`no task comment on ${env.REPOSITORY}#${number}: posted the failure as a new comment`)
+  }
+}

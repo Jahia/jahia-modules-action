@@ -10,7 +10,7 @@ run's logs and posts its conclusion as a comment on the issue.
 closes or labels issues — it only posts comments.
 
 The whole organization is triaged by ONE workflow running in this repository —
-[`ai-incident-triage.yml`](../.github/workflows/ai-incident-triage.yml) — which searches all
+[`reusable-ai-incident-triage.yml`](../.github/workflows/reusable-ai-incident-triage.yml) — which searches all
 repositories in scope for `automated-incident` issues and analyzes every eligible one in a
 single run. Individual repositories do not call anything: opting a repo in is a matter of the
 search scope and IT's mTLS allowlist. Processing all incidents together also lets the agent
@@ -138,7 +138,7 @@ granted only when `post_comments` is true; review mode stays strictly observatio
 
 ## How it runs
 
-The [`ai-incident-triage.yml`](../.github/workflows/ai-incident-triage.yml) workflow in this
+The [`reusable-ai-incident-triage.yml`](../.github/workflows/reusable-ai-incident-triage.yml) workflow in this
 repository is the single entry point:
 
 - **`workflow_dispatch`** — the only trigger (the mTLS broker mints certificates exclusively
@@ -151,6 +151,6 @@ repository is the single entry point:
   in the job summary for human review. Since no marker lands on the issues, they stay
   eligible for the next run.
 - **Development iteration** — dispatch the feature branch:
-  `gh workflow run ai-incident-triage.yml --ref <branch> -f search_scope=repo:Jahia/sandbox`
+  `gh workflow run reusable-ai-incident-triage.yml --ref <branch> -f search_scope=repo:Jahia/sandbox`
   (dispatching a branch requires the workflow file to also exist on `main`).
 - A schedule can be added to the same workflow once the pilot validates analysis quality.

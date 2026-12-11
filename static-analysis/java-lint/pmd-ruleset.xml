@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Jahia module Java lint"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+    <description>The rules that the static-analysis action applies to the Java lines that a pull request adds.</description>
+
+    <rule ref="category/java/errorprone.xml/CloseResource">
+        <properties>
+            <!-- Closeable covers a stream, a reader and a channel. The default, AutoCloseable, also covers an
+                 ExecutorService since Java 19, which a module shuts down instead of closing. -->
+            <property name="types" value="java.io.Closeable,java.sql.Connection,java.sql.Statement,java.sql.ResultSet"/>
+            <!-- CloseResource matches the text of a call. The three entries accept IOUtils.closeQuietly, its fully qualified name and a static import. -->
+            <property name="closeTargets" value="IOUtils.closeQuietly,org.apache.commons.io.IOUtils.closeQuietly,closeQuietly"/>
+        </properties>
+    </rule>
+    <rule ref="category/java/bestpractices.xml/UseTryWithResources"/>
+    <rule ref="category/java/codestyle.xml/UnnecessaryFullyQualifiedName"/>
+</ruleset>

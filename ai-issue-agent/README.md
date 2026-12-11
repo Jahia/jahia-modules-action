@@ -1,4 +1,4 @@
-# AI Issue Agent — guard, lock and budget ledger
+# AI Issue Agent — guard, lock and session log
 
 Mentioning the AI agent account (`jahia-ai` by default) in a fresh comment on an issue or a
 pull request — `@jahia-ai do something` — asks for an agent session on it; assigning the
@@ -27,15 +27,15 @@ Cortex harness.
   run action signs each commit of the session with this key, and GitHub then marks the commit
   verified. Without these secrets, the commits carry no signature, and a branch with
   `required_signatures` refuses to merge them.
-- Events: consumers already forward every `issues` and `issue_comment` event to
-  `reusable-delivery-issue-chores.yml` (the caller workflow is synced org-wide); the
-  dispatch job there filters cheaply, and this guard re-checks authoritatively.
+- Events: consumers forward every `issue_comment` event to `reusable-ai-request.yml`
+  through the synced `delivery-ai-request.yml`; its gate filters cheaply, and this guard
+  re-checks authoritatively.
 
 ## On a pull request
 
 GitHub raises the same `issue_comment` event for a comment on a pull request, and the issues
 API serves a pull request by its number, so a session on a pull request runs the same guard,
-lock, ledger, status comment and finalize as one on an issue. The differences:
+lock, status comment and finalize as one on an issue. The differences:
 
 - The guard admits a pull request only when its head branch lives in the same repository.
   A fork's head is code nobody in the organization vetted, which the session would check out
@@ -48,7 +48,7 @@ lock, ledger, status comment and finalize as one on an issue. The differences:
   request already has an author who owns it.
 
 The AI PR review is a separate duty: requesting `jahia-ai` as a reviewer still starts it,
-through `reusable-delivery-pr-chores.yml`.
+through the same `reusable-ai-request.yml`.
 
 ## The overall-status comment
 
@@ -61,7 +61,7 @@ short human-readable summary regenerated from the state on every write.
 ```markdown
 <!-- cortex-issue-agent-status -->
 <!-- cortex-issue-agent-state
-{"version":1,"budgetSeconds":7200,"ledgerSeconds":95,"firstRunAt":"2026-10-23T14:00:00.000Z","budgetExhaustedNotedAt":null,"lock":{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","lockedAt":"2026-10-23T14:00:00.000Z"},"sessions":[{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","trigger":"mentioned","startedAt":"2026-10-23T14:00:00.000Z","endedAt":null,"seconds":null,"outcome":null}]}
+{"version":1,"firstRunAt":"2026-10-23T14:00:00.000Z","lock":{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","lockedAt":"2026-10-23T14:00:00.000Z"},"sessions":[{"runId":42,"runUrl":"https://github.com/Jahia/sandbox/actions/runs/42","trigger":"mentioned","startedAt":"2026-10-23T14:00:00.000Z","endedAt":null,"seconds":null,"outcome":null}]}
 -->
 
 🤖 **AI Issue Agent — overall status**
@@ -72,21 +72,20 @@ Session #1 in progress — [run](https://github.com/Jahia/sandbox/actions/runs/4
 |---|---|---|---|---|
 | [#1](https://github.com/Jahia/sandbox/actions/runs/42) | mentioned | 2026-10-23 14:00 | — | in progress |
 
-**Budget used**: 1m 35s of 2h 00m (cumulative, across all sessions)
-
-_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date. The 2h 00m budget is set in the action configuration and can be changed._
+_This comment tracks all agent activity on this issue; the agent runtime keeps it up to date._
 ```
 
 Schema (`version: 1`):
 
 | Field | Meaning |
 | --- | --- |
-| `budgetSeconds` | The issue's total agent-runtime budget. Fixed on first touch; a later change of the action default never resurrects an exhausted issue. |
-| `ledgerSeconds` | Cumulative runtime across all sessions. Only ever grows. |
 | `firstRunAt` | ISO-8601 timestamp of the first session on this issue. |
-| `budgetExhaustedNotedAt` | Set when the one-time exhaustion note was written; later refusals stay silent. |
 | `lock` | `null` when free, else `{runId, runUrl, lockedAt}` of the session in flight. |
 | `sessions` | One entry per session: `{runId, runUrl, trigger, startedAt, endedAt, seconds, outcome}`. |
+
+A state block written before the agent-time budget was retired may also carry
+`budgetSeconds`, `ledgerSeconds` and `budgetExhaustedNotedAt`; they are ignored and
+preserved.
 
 ## Lock semantics
 
@@ -98,14 +97,12 @@ is older than the agent job's `timeout_job` plus a 10-minute margin belonged to 
 could not finalize (hard-cancelled job, dead runner): the next guard reclaims it with a
 log warning. Finalize releases only its own lock, never a foreign one.
 
-## Ledger semantics
+## Session durations
 
 A session's `seconds` run from the agent job's first step (which stamps the epoch) to the
-finalize step — runner queue time never bills the budget, environment setup does. This is
-the provisional definition; refine deliberately when the agent job stops being a stub.
-When `ledgerSeconds >= budgetSeconds`, the guard refuses every further session, notes it
-once in the visible summary, and stays silent from then on. There is no reset mechanism:
-raising the budget is a deliberate config change, not a runtime feature.
+finalize step — runner queue time never counts, environment setup does. The durations are a
+record in the session table, nothing more: no cumulative cap follows from them. What bounds
+a session is the timeout the triage gives it.
 
 ## Board hygiene
 
@@ -118,6 +115,146 @@ options when the board does not match, so a renamed option is a readable annotat
 than a silent no-op. The token it needs carries organization project scope — the chores
 token the `add-to-project` jobs already use, not the agent account's issue token.
 
+## Dispatched sessions
+
+The triage that builds a payload can also refuse a request that directs harm, such as the
+exposure of a secret: the `triage-dispatch` action then outputs `refused` instead of dispatching,
+nothing runs, and the triage's own aftermath posts the `refusal_reason` on the
+thread. The screen lives in the `jahia-ai-triage` skill of cortex.
+
+`.github/workflows/reusable-ai-agent-execution.yml` runs one session detached from the guard.
+A caller started by `workflow_dispatch`, such as the synced `delivery-ai-agent.yml` of
+`Jahia/.github`, passes two inputs: `payload`, a JSON object, and `prompt`, a text. The workflow
+has two jobs. The `plan` job first refuses a run whose actor is not the agent account: the
+triage dispatches with the agent account's token, so that actor proves the request went through
+`reusable-ai-request.yml`, and no payload built by another account runs, whatever it contains. A
+test dispatches with the same token. The job then validates the payload with the
+`parse-dispatch` action of this directory, whose tests are in `__tests__/validatePayload.test.ts`.
+The job of the payload's `trigger` then runs on the labels of the runner flavour and with the
+timeout that the payload names, because `runs-on` and `timeout-minutes` cannot be computed from a
+JSON string inside the job that uses them. A `mention` runs the `agent` job, a `review` runs the
+`ai-pr-review` action, each with the steps of its former
+inline job; only the `agent` job finalizes a lock.
+
+### Runner flavours
+
+`src/runners.ts` lists the runner flavours a dispatched session may run on: the labels of each, its
+capacity, and whether the triage may pick it. It is the only source of `runs-on` for the `agent`
+job, so a payload, built by a triage or by hand, cannot start a runner outside it, such as a
+GitHub-hosted one. Each flavour names its own label, because a job that asks for `self-hosted`
+alone also fits an idle runner of another flavour. The capacity follows the runner configs of
+`Jahia/github-actions-runners`. A new flavour is one entry, with `agentSelectable: false` until
+the triage may pick it.
+
+The session works in the repository that runs the workflow. It reads and reports on the thread
+that `origin` names, which can be another repository of the same organization. The prompt is the
+task of the session, and the thread is its context. A persona named in the prompt is a hint:
+the session reads the whole thread and may choose another profile.
+
+The payload, version 1. Only `origin` is required.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `version` | integer | `1` | Contract version. Another value fails the `plan` job. |
+| `trigger` | `mention` or `review` | `mention` | The path that raised the request, which picks the job that runs: the agent session or the AI review. The validator still accepts `summary`, the retired TL;DR value, and such a payload runs nothing past `plan`. |
+| `runner` | string | `default` | A flavour of [the runner list](#runner-flavours), whose labels become `runs-on` of the `agent` job. Any other value fails the `plan` job. `self-hosted` and the exact labels of a flavour, the older spellings, still resolve. |
+| `timeout_minutes` | integer, 6 to 360 | `75` | `timeout-minutes` of the `agent` job. The agent stops 5 minutes before it, so the artifacts upload. |
+| `model` | string | `opus` | An alias the gateway maps, or a model name it serves verbatim. Empty keeps the CLI default. |
+| `origin.repository` | string `owner/repo` | none | Repository of the thread. It must belong to the owner of the running repository. |
+| `origin.number` | integer | none | Issue or pull request number. |
+| `origin.target` | `issue` or `pull_request` | `issue` | What the number names. |
+| `session_index` | integer | `1` | Index of the session on the thread, shown in the prompt. |
+| `guard_run_id` | integer | the running run | The run that took the lock and opened the session entry. Finalize closes that entry and releases that lock. |
+| `cortex_ref` | string | `main` | Git ref of the cortex harness. |
+| `claude_code_version` | string | `stable` | Claude Code version. |
+| `reuse_claude_code` | boolean | `false` | Reuse a Claude Code binary already on the runner image (`reuse_installed_claude_code` of `ai-agent-setup`). |
+| `skip_smoke_tests` | boolean | `false` | Skip the two model smoke tests of `ai-agent-setup`. |
+| `debug` | boolean | `false` | Run the agent with debug detail. |
+
+```json
+{
+  "version": 1,
+  "runner": "small",
+  "timeout_minutes": 30,
+  "model": "sonnet",
+  "origin": { "repository": "Jahia/sandbox", "number": 12, "target": "issue" },
+  "session_index": 1,
+  "guard_run_id": 1234567890
+}
+```
+
+The workflow does not take the lock: the guard does, before the dispatch. Without `guard_run_id`, finalize closes a session entry of its own run and leaves a lock
+of the guard in place, which the stale-lock rule reclaims. A payload that fails validation stops
+at the `plan` job, before any agent starts, and also leaves the lock to that rule.
+
+Two limits follow from that. A `timeout_minutes` above the `timeout_job` of the guard, plus its
+10-minute margin, lets a fresh @-mention reclaim the lock as stale while the dispatched session
+still runs, so the guard of the dispatching path must be given the timeout it dispatches. The
+`plan` job refuses a pull request whose head lives in a fork, as the guard does, and the guard
+stays the owner of every other eligibility rule.
+
+## Triage and dispatch
+
+Every admitted request runs through the triage: the `gate` job of `reusable-ai-request.yml`
+decides WHETHER a session is owed, and the `triage` job decides HOW it runs and dispatches it.
+That workflow runs no agent session itself — the session machinery lives in the execution
+workflow alone.
+
+```text
+gate (check steps) ──► triage job on ai-triage ──► dispatched session (delivery-ai-agent.yml)
+                           │
+                           └─ cannot dispatch ──► the run fails; the thread hears, the retry handle stays
+```
+
+The `triage` job runs on the warm `ai-triage` runner, with the two model round trips of
+`ai-agent-setup` skipped, because the triage call is itself the smoke test. The
+`triage-dispatch` action then:
+
+1. reads the thread and the mention from the event of the workflow, and writes the context file;
+2. runs `tools/jahia-ai-triage/bin/jahia-ai-triage decide` of the cortex checkout, under the hard
+   budget of the tool and a wall clock of 30 seconds more;
+3. turns the decision into the payload and the prompt of
+   [a dispatched session](#dispatched-sessions): the persona as a hint, the brief, and the
+   request verbatim;
+4. validates that payload with the same code that the execution workflow runs, and dispatches it.
+
+| Decision | Payload |
+|---|---|
+| `runner`, a flavour the triage may pick | `runner`; another name falls back to the defaults |
+| `timeout_minutes` | `timeout_minutes`, never above `timeout_job` of the guard |
+| `model` | `model` |
+| `origin` | `origin` `{repository, number, target}` |
+| `persona`, `prompt_brief` | the prompt, with the request after them |
+
+The guard keeps the lock and the session entry. The dispatch sets `guard_run_id` to the run of the
+guard, so the `finalize` of the dispatched run closes that entry and releases that lock. The
+timeout never passes `timeout_job`, because the stale-lock rule reclaims a lock after that time
+plus a margin, and it must not do so while the dispatched session still runs.
+
+An LLM triage that goes wrong still costs no session, because the action falls back to a plain
+dispatch; only a failure of the dispatch mechanism itself fails the request:
+
+| Case | What runs |
+|---|---|
+| The triage declines, passes its budget, fails or answers an invalid decision | The dispatch, on the default parameters (`self-hosted`, `timeout_job`, the `model` input) and the request verbatim |
+| The decision fails the validation of the execution workflow | The same default dispatch |
+| The dispatch itself fails, or the execution workflow is absent from the repository | Nothing: the run fails, the failure aftermath posts on the thread, and the retry handle stays — a fresh mention, the pending review request |
+| The `triage` job fails or never starts | The same: no session, a loud failure, a manual retry |
+
+The output `dispatched` of the action says which case happened, and the job summary logs the
+decision, the plan and the seconds the triage took, which is the dispatch log of each run. The
+action sets `dispatched` right after the dispatch call succeeds, before anything that can still
+fail, so a later error cannot start a second session.
+
+The dispatch call sends `X-GitHub-Api-Version: 2026-03-10`. In that version of the REST API, the
+call returns the run it started, so the outputs `run_id` and `run_url`, the `Dispatched` notice and
+the job summary link the dispatched run. When the response does not carry the run, both outputs
+stay empty and the dispatch still counts as done.
+
+The first version dispatches in the repository of the thread. A decision may name another
+execution repository, and the summary logs it, but nothing runs there until the commenter's write
+access to it is checked.
+
 ## Steering and STOP
 
 A fresh comment mentioning the agent while a session runs is a **steering instruction**: the
@@ -125,13 +262,13 @@ running session polls for such comments between steps and once more before closi
 on each, reads the **entire comment** and does what it asks — redirect the work, take in new
 input, or stop. There is no reserved keyword or comment format: a stop request in any phrasing
 ends the session cleanly, with the closing task comment stating what was done and what
-remains, and the logs artifact holding what the session collected. The ledger bills a stopped
-session like any other.
+remains, and the logs artifact holding what the session collected. A stopped session is
+recorded in the session table like any other.
 
 A mid-run mention also reaches the guard, which finds the lock held and silently prevents a
 second session — so the comment steers the running session and never starts, nor later
-retriggers, another one. A session that never polls is bounded by its own budget and the job
-timeout; those are the backstops, not a runner-side kill.
+retriggers, another one. A session that never polls is bounded by its own wall clock and the
+job timeout; those are the backstops, not a runner-side kill.
 
 ## Profiles and the write path
 
@@ -144,13 +281,20 @@ action only states the floor.
 The permission surface is one list for all profiles, because the profile is only known once
 the session runs. The runner is ephemeral, so local operations (file writes, read-only plain
 git) are allowed generously; the `disallowed_tools` default is the floor no
-profile may cross — merge/ready/review/close, the raw `gh` issue writes (`gh issue create` included),
+profile may cross — merge/ready/review, the raw `gh` issue writes (`gh issue create` and
+`gh issue close` included),
 arbitrary forge writes (`gh api`, releases, workflows, secrets), force/mirror/delete pushes,
 `git remote`, and `EnterWorktree`, which would mint a worktree outside `cortex-sources`. Which
 profile *uses* the write verbs is governed by the skill: only the Software Developer ships
 code.
 
 A person may ask the agent for a new issue, or for a place on a board. The agent runs `gh-wrapper issue create`, which keeps the duplicate check, then `gh-wrapper project item-add` and `project item-edit`. It never answers such a request with a draft for a person to paste.
+
+The agent may also close its issue, through `gh-wrapper issue close` and as completed only, when
+a person asked or when the finished work is linked and no step remains for anyone; the cortex
+`jahia-issue-agent` skill states the rule, and a cortex `PreToolUse` hook refuses a close with no
+`-c` closing comment. A close is reversible — `issue reopen` stays out of the allow list, so a
+close a person undoes stays undone — and gh-wrapper publishes an `issue_closed` event for it.
 
 An issue write runs through `gh-wrapper issue comment` and `gh-wrapper issue edit`, the
 route the cortex `jahia-issue-agent` skill moves to, or through the issue-agent tool, which
@@ -223,10 +367,10 @@ environment never holds the passphrase. Any program that the session runs can st
 `jahia-ai` until the job ends. The key therefore belongs to `jahia-ai` alone, and never to
 `jahia-ci`.
 
-Per-profile model and runner defaults are not wired: `model` and `instance_type` are
-workflow inputs a consumer can already tune, and profile-based tuning is a rollout
-(Phase 7) knob, not a dispatch-time decision — the profile is picked after the runner
-exists.
+Per-profile model and runner defaults are not wired: `model` is a literal of
+`reusable-ai-request.yml` and the runner is the triage's decision, while profile-based tuning
+is a rollout (Phase 7) knob, not a dispatch-time decision — the profile is picked after the
+runner exists.
 
 ## Credentials in the output of a tool
 

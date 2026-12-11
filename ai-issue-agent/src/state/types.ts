@@ -20,14 +20,11 @@ export interface AgentLock {
   lockedAt: string
 }
 
+// A state block written before the budget was retired may carry extra fields
+// (budgetSeconds, ledgerSeconds, budgetExhaustedNotedAt); they are ignored and preserved.
 export interface AgentState {
   version: 1
-  budgetSeconds: number
-  // Only ever grows; the guard refuses a session once it reaches budgetSeconds
-  ledgerSeconds: number
   firstRunAt: string
-  // Set when the one-time exhaustion note was written; later refusals stay silent
-  budgetExhaustedNotedAt: string | null
   lock: AgentLock | null
   sessions: SessionEntry[]
 }

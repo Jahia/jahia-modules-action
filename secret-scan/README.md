@@ -7,7 +7,7 @@ Fails a pull request when one of its commits adds a secret, such as a token, a p
 The `PR Chores` reusable workflow runs the action on every pull request event except `closed`, so a repository that calls that workflow needs nothing else. To call the action from another workflow that runs on a pull request event:
 
 ```yaml
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, small]
     permissions:
       contents: read
     steps:

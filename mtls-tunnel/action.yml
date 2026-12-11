@@ -105,6 +105,8 @@ runs:
         command -v curl    >/dev/null || missing+=(curl)
         command -v jq      >/dev/null || missing+=(jq)
         command -v openssl >/dev/null || missing+=(openssl)
+        # ss: to skip a loopback address whose port another process already holds.
+        command -v ss      >/dev/null || missing+=(iproute2)
 
         if [ ${#missing[@]} -gt 0 ]; then
           if ! command -v apt-get >/dev/null; then
@@ -210,6 +212,22 @@ runs:
         opened_state="$RUNNER_TEMP/mtls-tunnel/.opened"
         touch "$opened_state"
 
+        # The listeners on a port, with their process: "<address> <process>" per line.
+        # A runner can already hold an address on the tunnel port, and stunnel then fails
+        # with "Address already in use".
+        listeners() {
+          ${MTLS_SUDO:-} ss -Hltnp "sport = :$1" 2>/dev/null | awk '{print $4, $NF}'
+        }
+        # True when something listens on exactly this address and port.
+        address_taken() {
+          listeners "$2" | awk -v a="$1:$2" '$1 == a {f=1} END {exit !f}'
+        }
+        # True when something listens on this port on every address (0.0.0.0, [::], *).
+        # Then no loopback address is free, so skipping one does not help.
+        wildcard_taken() {
+          listeners "$1" | awk -v p="$1" '$1 == "0.0.0.0:" p || $1 == "[::]:" p || $1 == "*:" p {f=1} END {exit !f}'
+        }
+
         # Every action input is a string: word splitting handles both the multi-line and the
         # single-line form, and `tr` keeps "a, b" from yielding a host named "a,".
         opened=0
@@ -238,13 +256,23 @@ runs:
           # Same host on another port: reuse its address, one /etc/hosts mapping per host.
           ip=$(awk -v h="$host" '$1 == h {print $3; exit}' "$opened_state")
           if [ -z "$ip" ]; then
-            i=$(( $(cat "$counter") + 1 ))
-            echo "$i" > "$counter"
-            if [ "$i" -gt 254 ]; then
-              echo "::error::Ran out of loopback addresses (more than 253 tunnelled hosts)."
+            if wildcard_taken "$port"; then
+              echo "::error::Port $port is already held on all addresses of this runner, so no loopback address is free for $host. Use another local port (host:<port>)."
+              listeners "$port"
               exit 1
             fi
-            ip="127.0.0.$i"
+            # Take the next address whose port is free.
+            while :; do
+              i=$(( $(cat "$counter") + 1 ))
+              echo "$i" > "$counter"
+              if [ "$i" -gt 254 ]; then
+                echo "::error::Ran out of loopback addresses (more than 253 tunnelled hosts)."
+                exit 1
+              fi
+              ip="127.0.0.$i"
+              address_taken "$ip" "$port" || break
+              echo "::warning::$ip:$port is already held on this runner, trying the next address: $(listeners "$port" | awk -v a="$ip:$port" '$1 == a {print $2}')"
+            done
             # Unmodified tools reach the tunnel just by resolving the name.
             echo "$ip $host" | ${MTLS_SUDO:-} tee -a /etc/hosts >/dev/null
           fi
@@ -287,6 +315,8 @@ runs:
         else
           echo "::error::stunnel failed to start"
           ${MTLS_SUDO:-} cat "$d/stunnel.log" 2>/dev/null || true
+          echo "--- listening sockets ---"
+          ${MTLS_SUDO:-} ss -ltnp 2>/dev/null || true
           exit 1
         fi
 

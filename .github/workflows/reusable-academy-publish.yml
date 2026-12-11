@@ -20,7 +20,7 @@ jobs:
   publish-academy-documentation:
     name: Publish Academy Documentation
     # The tunnel needs root, to bind loopback addresses and to write /etc/hosts.
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, slim]
     # A reusable workflow gets id-token: write only when its caller grants it.
     permissions:
       contents: read

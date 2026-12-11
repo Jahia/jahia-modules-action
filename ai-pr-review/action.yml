@@ -30,7 +30,7 @@ inputs:
   job_timeout_minutes:
     description: 'The timeout-minutes of the job running this action. The agent is stopped a few minutes BEFORE it, by this action, so the trace, the transcript and the logs artifact are still produced — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators.'
     required: false
-    default: '30'
+    default: '75'
   status_comment_marker:
     description: 'Hidden marker of the PR status comment this run keeps rewriting with its progress (elapsed time, tool calls, last activity) while the agent works. The updates are written by a small Node sidecar (src/status-comment.mjs) reading the stream file the narrator tees to disk — no model call, so they cost no tokens — and are best-effort: a failing GitHub API never fails the review. Empty (the default) disables them; the calling workflow passes the marker of the sticky comment it posted, and every rewrite preserves it so the workflow still finds the comment afterwards.'
     required: false
@@ -44,13 +44,13 @@ inputs:
     required: false
     default: 'true'
   allowed_tools:
-    description: 'Claude Code --allowedTools value for the agent: read/search tools and read-only git/gh. build-prompt.py adds the three rules that name a path of the run: the write rules of the directory of the review file and of the --collect directory, such as `Edit(//home/runner/work/_temp/pr-review-logs/reviews/**)`, and `python3 -m json.tool` on the review file, the check that the ci mode runs. The list holds no command that writes a file or switches a checkout on its own, except `tools/pr-review/bin/pr-review record`, which writes the trace of the round. The agent never posts — submitting the review file is a deterministic step of this action. It carries each read twice, as `gh …` and as `tools/gh-wrapper/bin/gh-wrapper …`: the agent works from inside cortex, whose CLAUDE.md routes gh through that wrapper, and a list that names only one of the two routes denies the agent''s first call for a reason it cannot see. `tools/pr-review/bin/pr-review` is the one Cortex tool the ci mode of the skill pr-review runs: `lenses` chooses its lenses, `render` writes the inline comments of the review file from the findings and the diff, and `record` records the round of the run in the trace, from which a step of this action posts the row of the trail Review Logs. `lenses` and `render` read files and print, and `record` writes the trace under `scratchpad/reviews` of the cortex checkout. The tool starts through `mise exec`, so it needs mise on the runner. The system prompt states this list and the rules that build-prompt.py adds (the script renders them), so widening it here widens what the agent is told it may do.'
+    description: 'Claude Code --allowedTools value for the agent: read/search tools and read-only git/gh. build-prompt.py adds the three rules that name a path of the run: the write rules of the directory of the review file and of the --collect directory, such as `Edit(//home/runner/work/_temp/pr-review-logs/reviews/**)`, and `python3 -m json.tool` on the review file, the check that the ci mode runs. With a checkout at the reviewed head of the pull request, whose path holds only ASCII letters, digits and `._/@+-`, it adds the five git reads that the inspectors of Cortex run: `git -C <checkout>` followed by `diff`, `log`, `show`, `grep` or `blame`, with the literal path of the checkout. A `*` in place of a path would also match a global option before the subcommand, and `-c core.fsmonitor=<program>` makes git run that program, so a git rule of this list names a literal prefix. A rule that mixes a `*` with the trailing `:*` matches no command: build-prompt.py prints a warning that asks for a prefix with no `*`, and leaves the rule out of the system prompt. The list holds no command that writes a file or switches a checkout on its own, with two exceptions: `tools/pr-review/bin/pr-review record` writes the trace of the round, and the five git reads write the blobs that they fetch into the `.git` of the checkout. The agent never posts — submitting the review file is a deterministic step of this action. It carries each read twice, as `gh …` and as `tools/gh-wrapper/bin/gh-wrapper …`: the agent works from inside cortex, whose CLAUDE.md routes gh through that wrapper, and a list that names only one of the two routes denies the agent''s first call for a reason it cannot see. `tools/pr-review/bin/pr-review` is the one Cortex tool the ci mode of the skill pr-review runs: `lenses` chooses its lenses, `number-lines` prints the diff, each kept row of a hunk behind its line in the head version and a removed row behind an empty column, `render` writes the inline comments of the review file from the findings and the diff, and `record` records the round of the run in the trace, from which a step of this action posts the row of the trail Review Logs. `lenses`, `number-lines` and `render` read files and print, and `record` writes the trace under `scratchpad/reviews` of the cortex checkout. The tool starts through `mise exec`, so it needs mise on the runner. The system prompt states this list and the rules that build-prompt.py adds (the script renders them), so widening it here widens what the agent is told it may do.'
     required: false
-    default: 'Read,Grep,Glob,Skill,Task,Agent,TodoWrite,ReportFindings,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git branch --show-current),Bash(git branch --list),Bash(git branch -a),Bash(git branch -r),Bash(git rev-parse:*),Bash(git ls-files:*),Bash(git blame:*),Bash(git cat-file:*),Bash(git merge-base:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*),Bash(gh repo view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr diff:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr checks:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue view:*),Bash(tools/gh-wrapper/bin/gh-wrapper repo view:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(grep:*),Bash(cut:*),Bash(diff:*),Bash(tools/pr-review/bin/pr-review lenses:*),Bash(tools/pr-review/bin/pr-review render:*),Bash(tools/pr-review/bin/pr-review record:*)'
+    default: 'Read,Grep,Glob,Skill,Task,Agent,TodoWrite,ReportFindings,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git branch --show-current),Bash(git branch --list),Bash(git branch -a),Bash(git branch -r),Bash(git rev-parse:*),Bash(git ls-files:*),Bash(git blame:*),Bash(git cat-file:*),Bash(git merge-base:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*),Bash(gh repo view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr diff:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr checks:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue view:*),Bash(tools/gh-wrapper/bin/gh-wrapper repo view:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(grep:*),Bash(cut:*),Bash(diff:*),Bash(tools/pr-review/bin/pr-review lenses:*),Bash(tools/pr-review/bin/pr-review number-lines:*),Bash(tools/pr-review/bin/pr-review render:*),Bash(tools/pr-review/bin/pr-review record:*)'
   disallowed_tools:
-    description: 'Claude Code --disallowedTools value. A deny rule beats an allow rule, including one the cloned repository''s own settings could carry: editing tools, every way a review could reach the forge or rewrite history, and the options of allowed commands that write (--output) or execute (--upload-pack). Each write is denied in every spelling that reaches it — `git push`, `git -C <dir> push`, `gh pr comment` and `gh-wrapper pr comment` are four prefixes, and a rule matches one prefix, so leaving any of them out leaves the write reachable. The bare `Edit` names the Edit tool. build-prompt.py adds the rule that names a path of the run, whatever list the caller passes: `Edit(//<cortex_path>/**)`, which denies a write in the cortex checkout, the working directory of the agent, and in the checkout of the pull request under its `sources/`. A path rule of Edit applies to the Write tool and to the target of a Bash redirection too. Never pass `Edit(./**)`: Claude Code 2.1.325 matches it in the `--add-dir` log directory as well, so it denies the write of the review file.'
+    description: 'Claude Code --disallowedTools value. A deny rule beats an allow rule, including one the cloned repository''s own settings could carry: editing tools, every way a review could reach the forge or rewrite history, and the options of allowed commands that write (--output) or execute (--upload-pack). Each write is denied in every spelling that reaches it — `git push`, `git -C <dir> push`, `gh pr comment` and `gh-wrapper pr comment` are four prefixes, and a rule matches one prefix, so leaving any of them out leaves the write reachable. A `git -C <dir>` write takes two rules, such as `git -C * push *` and `git -C * push`: Claude Code reads a rule that mixes a `*` with the trailing `:*` as a prefix that matches no command, and build-prompt.py prints a warning for such a rule and leaves it out of the system prompt. The bare `Edit` names the Edit tool. build-prompt.py adds the rule that names a path of the run, whatever list the caller passes: `Edit(//<cortex_path>/**)`, which denies a write in the cortex checkout, the working directory of the agent, and in the checkout of the pull request under its `sources/`. When it adds the five git reads, it also adds their fences, which README.md lists. A path rule of Edit applies to the Write tool and to the target of a Bash redirection too. Never pass `Edit(./**)`: Claude Code 2.1.325 matches it in the `--add-dir` log directory as well, so it denies the write of the review file.'
     required: false
-    default: 'Edit,NotebookEdit,MultiEdit,Bash(git push:*),Bash(git commit:*),Bash(git switch:*),Bash(git checkout:*),Bash(git reset:*),Bash(git remote:*),Bash(git * --output*),Bash(git * --upload-pack*),Bash(git -C * push:*),Bash(git -C * commit:*),Bash(git -C * switch:*),Bash(git -C * checkout:*),Bash(git -C * reset:*),Bash(git -C * remote:*),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh pr edit:*),Bash(gh pr ready:*),Bash(gh pr merge:*),Bash(gh pr close:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh api:*),Bash(gh release:*),Bash(gh workflow:*),Bash(gh secret:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr create:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr review:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr ready:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr close:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue create:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper api:*)'
+    default: 'Edit,NotebookEdit,MultiEdit,Bash(git push:*),Bash(git commit:*),Bash(git switch:*),Bash(git checkout:*),Bash(git reset:*),Bash(git remote:*),Bash(git * --output*),Bash(git * --upload-pack*),Bash(git -C * push *),Bash(git -C * push),Bash(git -C * commit *),Bash(git -C * commit),Bash(git -C * switch *),Bash(git -C * switch),Bash(git -C * checkout *),Bash(git -C * checkout),Bash(git -C * reset *),Bash(git -C * reset),Bash(git -C * remote *),Bash(git -C * remote),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh pr edit:*),Bash(gh pr ready:*),Bash(gh pr merge:*),Bash(gh pr close:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh api:*),Bash(gh release:*),Bash(gh workflow:*),Bash(gh secret:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr create:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr review:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr ready:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr close:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue create:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper api:*)'
 
 outputs:
   logs_dir:
@@ -116,17 +116,60 @@ runs:
         [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || REVIEWED_SHA=""
         echo "reviewed_sha=$REVIEWED_SHA" >> "$GITHUB_OUTPUT"
         # A runner keeps no trace between runs, so the round of this run comes from the trail
-        # Review Logs of the pull request. With no checkout, or with a Cortex that has no trail,
-        # the run records no round and the trail gets no row.
+        # Review Logs of the pull request. With no checkout, with a checkout that the check below
+        # refuses, or with a Cortex that has no trail, the run records no round and the trail gets
+        # no row.
         SLUG=${PR_URL#https://github.com/}; SLUG=${SLUG%/pull/*}
         CHECKOUT=""
-        [ -n "$CHECKOUT_ROOT" ] && [ -d "$CHECKOUT_ROOT/${SLUG#*/}" ] && CHECKOUT="$CHECKOUT_ROOT/${SLUG#*/}"
-        REVIEW_ROUND=""
+        if [ -n "$CHECKOUT_ROOT" ] && [ -d "$CHECKOUT_ROOT/${SLUG#*/}" ]; then
+          CHECKOUT="$CHECKOUT_ROOT/${SLUG#*/}"
+        elif [ -n "$CHECKOUT_ROOT" ]; then
+          echo "::warning title=No git reads::the pre-fetch step made no checkout at $CHECKOUT_ROOT/${SLUG#*/}"
+        fi
+        # pr-review trail, and the record of the agent, name the pull request by the origin that git
+        # reads in the checkout. git searches the parent directories, so a plain directory gives the
+        # origin of an enclosing repository, and an existing directory can hold another repository.
+        TRAIL_CHECKOUT=""
+        TRAIL_REFUSAL=""
         if [ -n "$CHECKOUT" ]; then
-          REVIEW_ROUND=$(cd "$CORTEX_PATH" && tools/pr-review/bin/pr-review trail -C "$CHECKOUT" --pr "${PR_URL##*/}" --next-round | sed -n 's/^round=//p') || REVIEW_ROUND=""
+          GIT_ERRORS=$(mktemp)
+          # The last error line of git, else its last line, else its exit code.
+          git_error() { grep -E '^(fatal|error):' "$GIT_ERRORS" | tail -n 1 || grep . "$GIT_ERRORS" | tail -n 1 || echo "exit code $1"; }
+          GIT_STATUS=0
+          TOPLEVEL=$(LC_ALL=C git -C "$CHECKOUT" rev-parse --show-toplevel 2>"$GIT_ERRORS") || GIT_STATUS=$?
+          if [ "$GIT_STATUS" != 0 ]; then
+            TRAIL_REFUSAL="git cannot read the checkout $CHECKOUT: $(git_error "$GIT_STATUS")"
+          elif ! [ "$TOPLEVEL" -ef "$CHECKOUT" ]; then
+            TRAIL_REFUSAL="the checkout $CHECKOUT is no repository of its own: git reads the one at $TOPLEVEL"
+          else
+            ORIGIN=$(LC_ALL=C git -C "$CHECKOUT" remote get-url origin 2>"$GIT_ERRORS") || GIT_STATUS=$?
+            # The repository as pr-review reads it from the origin: no trailing `/`, no `.git`.
+            ORIGIN_SLUG=${ORIGIN%/}; ORIGIN_SLUG=${ORIGIN_SLUG%.git}; ORIGIN_SLUG=${ORIGIN_SLUG#*github.com[/:]}
+            # git exits 2 on a remote that the checkout does not have.
+            if [ "$GIT_STATUS" = 2 ]; then
+              TRAIL_REFUSAL="the checkout $CHECKOUT has no origin"
+            elif [ "$GIT_STATUS" != 0 ]; then
+              TRAIL_REFUSAL="git cannot read the origin of the checkout $CHECKOUT: $(git_error "$GIT_STATUS")"
+            # GitHub names a repository in any case.
+            elif ! grep -qixF -e "$SLUG" <<<"$ORIGIN_SLUG"; then
+              TRAIL_REFUSAL="the origin of the checkout $CHECKOUT is $ORIGIN, not the repository $SLUG"
+            else
+              TRAIL_CHECKOUT=$CHECKOUT
+            fi
+          fi
+          rm -f "$GIT_ERRORS"
+          [ -z "$TRAIL_REFUSAL" ] || echo "::warning title=No review trail::$TRAIL_REFUSAL, so the run records no round and the trail gets no row"
+        fi
+        REVIEW_ROUND=""
+        if [ -n "$TRAIL_CHECKOUT" ]; then
+          REVIEW_ROUND=$(cd "$CORTEX_PATH" && tools/pr-review/bin/pr-review trail -C "$TRAIL_CHECKOUT" --pr "${PR_URL##*/}" --next-round | sed -n 's/^round=//p') || REVIEW_ROUND=""
         fi
         export REVIEW_ROUND
-        echo "checkout=$CHECKOUT" >> "$GITHUB_OUTPUT"
+        echo "trail_checkout=$TRAIL_CHECKOUT" >> "$GITHUB_OUTPUT"
+        # build-prompt.py allows the git reads of the inspectors of Cortex in this checkout, when it
+        # is at the reviewed head and the agent can type its path. The rules name the path as the
+        # README of the context does.
+        export CHECKOUT REVIEWED_SHA
         # The prompt is the call of the Cortex skill pr-review in its ci mode: Cortex owns the
         # review and the shape of the file, this action owns the CI around it.
         PR_KEY=$(python3 "$GITHUB_ACTION_PATH/src/build-prompt.py" "$LOG_DIR")
@@ -219,7 +262,7 @@ runs:
         # bodies before the shell sees them, so even one in a comment is evaluated.)
         RESERVE_MINUTES=5
         case "$JOB_TIMEOUT_MINUTES" in
-          ''|*[!0-9]*|0) echo "::warning::job_timeout_minutes='$JOB_TIMEOUT_MINUTES' is not a positive integer, falling back to 30"; JOB_TIMEOUT_MINUTES=30 ;;
+          ''|*[!0-9]*|0) echo "::warning::job_timeout_minutes='$JOB_TIMEOUT_MINUTES' is not a positive integer, falling back to 75"; JOB_TIMEOUT_MINUTES=75 ;;
         esac
         TIMEOUT_MINUTES=$((JOB_TIMEOUT_MINUTES - RESERVE_MINUTES))
         if [ "$TIMEOUT_MINUTES" -lt 1 ]; then
@@ -285,11 +328,19 @@ runs:
         # the agent: a refusal tells the agent nothing it can act on, so the tally is only ever
         # useful to the humans who decide what the NEXT allowlist carries.
         python3 "$GITHUB_ACTION_PATH/src/denied-calls.py" "$STREAM_FILE" "$LOG_DIR/denied-calls.md" --label "$PR_KEY"
-        # 124/137: `timeout` stopped the agent. It had not finished reviewing — that is a budget
-        # problem, not a broken run, so say so and fail the step (the logs are already collected).
+        # 124/137: `timeout` stopped the agent. The agent renders the review file before it
+        # posts the trail, so a run cut at the budget may already hold the whole review:
+        # delivering it is this action's duty, so the submit step below posts it and the
+        # run succeeds with a warning. Without one, the budget cut a review nothing can
+        # recover — that is a budget problem, not a broken run, so say so and fail the
+        # step (the logs are already collected).
         if [ "$EXIT_CODE" -eq 124 ] || [ "$EXIT_CODE" -eq 137 ]; then
-          echo "::error title=AI review timed out::The agent was stopped after ${TIMEOUT_MINUTES}m without delivering a review. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log). Label the pull request 'Long AI review' if it legitimately needs longer, then re-request the review. A repository that needs longer on every pull request raises timeout_job on the calling workflow."
-          exit 1
+          if [ -s "$LOG_DIR/reviews/pr-$PR_KEY.review.json" ]; then
+            echo "::warning title=AI review cut short::The agent was stopped at its ${TIMEOUT_MINUTES}m budget after rendering the review, and the run submits what it rendered. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log)."
+          else
+            echo "::error title=AI review timed out::The agent was stopped after ${TIMEOUT_MINUTES}m without delivering a review. The partial session is in the run's ai-pr-review-logs artifact (review.transcript.log). Re-request the review to retry. The triage of the request sets this budget, up to the timeout_job of reusable-ai-request.yml."
+            exit 1
+          fi
         fi
         if [ "$EXIT_CODE" -ne 0 ]; then
           echo "::warning::Agent exited with code $EXIT_CODE — the review request stays pending; re-run this workflow or re-request the review to retry"
@@ -336,13 +387,13 @@ runs:
     # the trace that the agent recorded, and this step posts it. The trail can be a comment of
     # another account, which the PATCH edits. A row that fails warns, and the review stays.
     - name: Post the row of the review trail
-      if: inputs.post_review == 'true' && steps.prep.outputs.checkout != '' && steps.submit.outputs.review_url != ''
+      if: inputs.post_review == 'true' && steps.prep.outputs.trail_checkout != '' && steps.submit.outputs.review_url != ''
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github_token }}
         PR_URL: ${{ inputs.pr_url }}
         CORTEX_PATH: ${{ inputs.cortex_path }}
-        CHECKOUT: ${{ steps.prep.outputs.checkout }}
+        CHECKOUT: ${{ steps.prep.outputs.trail_checkout }}
         REVIEW_URL: ${{ steps.submit.outputs.review_url }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"

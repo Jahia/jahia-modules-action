@@ -12,7 +12,7 @@ permissions:
 jobs:
   test:
     name: Type check, tests and bundle
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, slim]
     defaults:
       run:
         working-directory: modules-provisioning

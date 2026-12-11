@@ -82,7 +82,7 @@ An HTTPS example, reaching two internal services in the same job:
 ```yaml
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, small]
     permissions:
       id-token: write   # required: the action cannot grant this to itself
       contents: read
@@ -134,6 +134,7 @@ Two things to keep in mind:
 
 - **One call per job.** The tunnels live in the runner, not in the workflow: another job needing the same hosts calls the action again.
 - **The action can be called several times in one job**, for instance to add a host later on. Loopback addresses come from a job-wide counter, a host already tunnelled on that port is skipped, and a host reached on a second port reuses its address.
+- **An address whose port is already held is skipped.** When the port is already held on an address, the action takes the next address and prints a warning with the process that holds it. If the port is held on every address (`0.0.0.0`, `[::]`), no address is free and the action fails, as for port 22 below.
 
 ## Testing
 

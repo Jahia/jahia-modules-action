@@ -15,6 +15,8 @@
 // find the comment after this run.
 import { appendFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
+// The whole repository is downloaded with any of its actions, so a sibling's file resolves.
+import { formatRateLimits, newTally, noteRateLimit } from '../../ai-agent-failure-note/src/rate-limits.mjs'
 
 const FAILURES_TOLERATED = 3
 
@@ -33,6 +35,7 @@ let offset = 0
 let remainder = ''
 let tools = 0
 let denied = 0
+const rateLimits = newTally()
 let last = ''
 
 const log = (text) => {
@@ -63,6 +66,7 @@ function describeTool(input) {
 }
 
 function note(event) {
+  noteRateLimit(event, rateLimits)
   if (event?.type === 'assistant') {
     for (const block of event.message?.content ?? []) {
       if (block?.type === 'tool_use') {
@@ -112,6 +116,8 @@ async function updateComment() {
   const now = new Date()
   const next = new Date(now.getTime() + intervalMs)
   let stats = `⏱ ${elapsed()} elapsed · ${tools} tool calls${deniedText}`
+  const rateLimitText = formatRateLimits(rateLimits)
+  if (rateLimitText) stats += `\n${rateLimitText}`
   if (last) stats += `\nLast activity: \`${last}\``
   stats += `\nUpdated ${utc(now)} UTC · next update expected by ${utc(next).slice(11)} UTC`
   const response = await fetch(commentUrl, {

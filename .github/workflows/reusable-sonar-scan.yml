@@ -45,7 +45,7 @@ on:
 jobs:
   sonar-analysis:
     name: Sonar Analysis
-    runs-on: self-hosted
+    runs-on: [self-hosted, default]
     outputs:
       status: ${{ steps.status.outputs.status }}
     env:
@@ -101,7 +101,7 @@ jobs:
   # - report on success and don't send a notification
   # - report on failure and send a notification
   notification:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, slim]
     needs: [sonar-analysis]
     if: always()
     steps:
@@ -126,6 +126,12 @@ jobs:
             INCIDENT_SERVICE="${{ inputs.module_id }}"
           fi          
           echo "INCIDENT_SERVICE=${INCIDENT_SERVICE}" >> $GITHUB_ENV
+
+      # The slim runners ship no Node, so npm is absent until this step.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
 
       - name: Install jahia-reporter and report using GitHub Issues
         shell: bash

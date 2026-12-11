@@ -93,7 +93,7 @@ Runs the agent, then scores and writes. Requires [`ai-agent-setup`](../ai-agent-
 
 ## How it runs
 
-- [`ai-bug-scoring.yml`](../.github/workflows/ai-bug-scoring.yml) is the entry point. It runs by
+- [`reusable-ai-bug-scoring.yml`](../.github/workflows/reusable-ai-bug-scoring.yml) is the entry point. It runs by
   `workflow_dispatch` here, and a private repository calls it by `workflow_call` to own the
   schedule. The logs hold the text of private tickets, so the scheduled runs belong to a private
   repository. Each job exposes a `status` output — empty on success, a message on failure — and
@@ -102,7 +102,7 @@ Runs the agent, then scores and writes. Requires [`ai-agent-setup`](../ai-agent-
 - **Dry run** (`dry_run: true`): the agent runs but nothing is written. Each would-be comment is
   stored under `comments/` in the `ai-bug-scoring-logs` artifact and shown in the job summary, with
   a table of every bug and its field value. The logs also go to the Jahia servers, for 30 days.
-- **Development iteration**: `gh workflow run ai-bug-scoring.yml --ref <branch> -f max_bugs=5 -f dry_run=true`.
+- **Development iteration**: `gh workflow run reusable-ai-bug-scoring.yml --ref <branch> -f max_bugs=5 -f dry_run=true`.
   Dispatching a branch requires the workflow file to exist on `main` too.
 
 ## Development

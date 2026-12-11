@@ -13,12 +13,7 @@ export const parseStateBlock = (body: string): AgentState | null => {
     const parsed: unknown = JSON.parse(body.slice(start, end).trim())
     if (typeof parsed !== 'object' || parsed === null) return null
     const candidate = parsed as Record<string, unknown>
-    if (
-      candidate.version !== 1 ||
-      typeof candidate.budgetSeconds !== 'number' ||
-      typeof candidate.ledgerSeconds !== 'number' ||
-      !Array.isArray(candidate.sessions)
-    ) {
+    if (candidate.version !== 1 || !Array.isArray(candidate.sessions)) {
       return null
     }
     return candidate as unknown as AgentState

@@ -2,6 +2,9 @@
 # It should be called based on PR events
 # Note: re-usable workflows must be in the .github/workflows folder, amongst other workflows dedicated
 # to the jahia-modules-action repository. Thus using "reusable-" prefix to easily identify them.
+#
+# The chores run as steps of one job, not as one job each: every job waits for its own runner,
+# and these chores are seconds of API calls. One job means one runner pickup per event.
 name: PR Chores
 
 on:
@@ -12,9 +15,13 @@ permissions:
   contents: read
 
 jobs:
-  lint-pr-title:
-    name: Lint PR Title
-    runs-on: ubuntu-slim
+  # Each chore step after the first carries "!cancelled()" so a failing chore does not skip
+  # the ones after it, as the separate jobs it replaces did not. A chore may not skip by
+  # event either: a skipped check run on a later event of the same commit would stand in
+  # for a failed one, so an event no chore needs is dropped in the caller, never here.
+  chores:
+    name: PR Chores
+    runs-on: [self-hosted, slim]
     # It does not make sense to run that workflow when a PR is closed
     if: ${{ github.event.action != 'closed' }}
     steps:
@@ -24,20 +31,20 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}
 
       # When the previous steps fails, the workflow would stop. By adding this
-      # condition you can continue the execution with the populated error message.          
+      # condition you can continue the execution with the populated error message.
       - uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         if: always() && (steps.lint_pr_title.outputs.error_message != null)
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}        
+          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}
         with:
           header: pr-title-lint-error
           message: |
             Hey there and thank you for opening this pull request! 👋🏼
-            
+
             We require pull request titles to follow the [Conventional Commits specification](https://www.conventionalcommits.org/en/v1.0.0/) and it looks like your proposed title needs to be adjusted.
 
             Details:
-            
+
             ```
             ${{ steps.lint_pr_title.outputs.error_message }}
             ```
@@ -60,94 +67,65 @@ jobs:
       - uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
         if: ${{ steps.lint_pr_title.outputs.error_message == null }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}        
-        with:   
+          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}
+        with:
           header: pr-title-lint-error
           delete: true
 
-  # Add a comment with documentation guidelines when docs/ folder is modified
-  docs-comment:
-    runs-on: ubuntu-slim
-    name: Post documentation guidelines
-    if: ${{ github.event.action != 'closed' }}
-    steps:
+      # Add a comment with documentation guidelines when docs/ folder is modified
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        if: ${{ !cancelled() }}
 
       # Check if changes took place in the docs/ folder
       - uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d #v4.0.1
         id: changes
+        if: ${{ !cancelled() }}
         with:
           filters: |
             docs:
               - 'docs/**'
 
-      # If changes are present in the docs/ folder, add a comment PR         
+      # If changes are present in the docs/ folder, add a comment PR
       - uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
-        if: ${{ steps.changes.outputs.docs == 'true'}}
+        if: ${{ !cancelled() && steps.changes.outputs.docs == 'true' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}        
+          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}
         with:
           header: doc-instructions
           message: |
             ## 📝 Documentation Guidelines
-            
+
             Thank you for contributing to our documentation! To ensure your contributions meet our standards, please review these resources:
-            
+
             - **[How to push markdown documents to the Academy](https://jahia-confluence.atlassian.net/wiki/spaces/PR/pages/634159106/Documentation+in+the+codebases)** - Learn the process for publishing documentation
             - **[Documentation style guide and writing guidelines](https://jahia-confluence.atlassian.net/wiki/spaces/PR/pages/2065360/Documentation+style+guide)** - Follow our style conventions
-            
+
             _This comment is posted automatically when changes are detected in the `docs/` folder._
-            
+
 
       # Delete a previous comment if there are no changes in docs/
       - uses: marocchino/sticky-pull-request-comment@70d2764d1a7d5d9560b100cbea0077fc8f633987 #v3.0.2
-        if: ${{ steps.changes.outputs.docs == 'false'}}
+        if: ${{ !cancelled() && steps.changes.outputs.docs == 'false' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}        
-        with:   
+          GITHUB_TOKEN: ${{ secrets.GH_ISSUES_PRS_CHORES }}
+        with:
           header: doc-instructions
           delete: true
 
-  # When closing the PR, label it based on conventional commits
-  # https://github.com/marketplace/actions/conventionnal-commit-pr-labeler
-  label-release:
-    runs-on: ubuntu-slim
-    name: Apply label base on conventional commit
-    if: ${{ github.event.action == 'closed' }}
-    steps:
-      - uses: stephdotnet/conventional-commit-pr-labels@9ad1ff1e001d7789e1b9b2e042376d285d574d55 #v0.2.0
-        with:
-          token: ${{ secrets.GH_ISSUES_PRS_CHORES }}
-
-  changelog:
-    name: Changelog
-    runs-on: ubuntu-slim
-    steps:
+      # Check that the pull request carries its changelog fragment
       - uses: jahia/jahia-modules-action/delivery/check-changelog@v2
+        if: ${{ !cancelled() }}
 
-  # Scan the commits of the pull request for secrets. It runs on every event, not only when commits
-  # arrive, because a skipped run on a later event would stand in for a failed one on the same commit.
-  secret-scan:
-    name: Secret Scan
-    runs-on: ubuntu-slim
-    if: ${{ github.event.action != 'closed' }}
-    permissions:
-      contents: read
-    steps:
+      # Scan the commits of the pull request for secrets. It runs on every event, not only when
+      # commits arrive, because a skipped run on a later event would stand in for a failed one
+      # on the same commit. "!cancelled()" extends that rule to a failure of an earlier chore.
       - uses: jahia/jahia-modules-action/secret-scan@v2
+        if: ${{ !cancelled() }}
 
-  # AI review, only when explicitly requested from the jahia-ai account or the engineering-ai
-  # team (never on PR updates). A team request leaves requested_reviewer empty and fills
-  # requested_team, whose slug is matched.
-  # All the logic lives in reusable-ai-pr-review.yml; requirements in ai-pr-review/README.md.
-  ai-review:
-    name: AI Review
-    if: github.event.action == 'review_requested' && (github.event.requested_reviewer.login == 'jahia-ai' || github.event.requested_team.slug == 'engineering-ai')
-    uses: jahia/jahia-modules-action/.github/workflows/reusable-ai-pr-review.yml@v2
-    permissions:
-      id-token: write
-      contents: read
-    secrets: inherit
+  # The AI requests (an AI review request, an @jahia-ai mention) are handled by the synced
+  # delivery-ai-request.yml, which calls reusable-ai-request.yml: event filtering, the
+  # requester check and the sessions all live there. Only ai-review-clear stays here: it is
+  # LLM-free label-driven cleanup, a chore like the others.
 
   # Any label whose name contains "clear", "jahia-ai" and "review" (any order or casing —
   # e.g. "💀 Clear jahia-ai review") removes jahia-ai's footprint from the PR (comments
@@ -155,7 +133,7 @@ jobs:
   # approvals keep their effect). The label is consumed afterwards.
   ai-review-clear:
     name: Clear AI Review
-    runs-on: ubuntu-slim
+    runs-on: [self-hosted, slim]
     if: >-
       github.event.action == 'labeled' &&
       contains(github.event.label.name, 'clear') &&
@@ -167,19 +145,3 @@ jobs:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           pr_number: ${{ github.event.pull_request.number }}
           label: ${{ github.event.label.name }}
-
-  # A human labelled this pull request asking for a short, action-driven summary of where it
-  # stands. The called workflow guards the request on ubuntu-slim first, and only then starts
-  # an agent. It removes the label itself, so the label is free again for the next request.
-  ai-tldr:
-    name: AI TL;DR
-    if: ${{ github.event.action == 'labeled' && github.event.label.name == '🤖 TL;DR' }}
-    uses: jahia/jahia-modules-action/.github/workflows/reusable-ai-tldr.yml@v2
-    permissions:
-      id-token: write
-      contents: read
-      pull-requests: write
-    with:
-      target_url: ${{ github.event.pull_request.html_url }}
-      number: ${{ github.event.pull_request.number }}
-    secrets: inherit

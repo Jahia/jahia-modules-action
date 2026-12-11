@@ -55,14 +55,27 @@ The agent runs the `ci` mode of the Cortex skill `pr-review`. The prompt is one 
 that skill:
 
 ```text
-/pr-review ci <pr-url> --context <dir> --out <file> --marker <marker> --run-url <url> --agent <label> --collect <dir>
+/pr-review ci <pr-url> --context <dir> --out <file> --marker <marker> --run-url <url> --agent <label> --collect <dir> [--round <n>]
 ```
 
 Cortex owns the review: the method, the lenses, the decision rules and the shape of the review
 file. The skill states them in `.claude/skills/pr-review/references/ci.md`. This action owns the
 CI: the trigger, the pre-fetch of the context, the allowlist, the post, the label, the logs and the
 artifacts. `src/build-prompt.py` writes the call, and states the allowlist to the agent through
-`--append-system-prompt`.
+`--append-system-prompt`. The prep step passes these variables to `src/build-prompt.py`:
+
+| Variable | Value |
+|---|---|
+| `PR_URL` | The URL of the pull request to review. |
+| `MARKER` | The hidden marker, which opens the body of the review. |
+| `AGENT` | The CLI and the model of the agent, which the review names. |
+| `RUN_URL` | The URL of the workflow run of the review. |
+| `REVIEW_ROUND` | The round that the run records, from the trail `Review Logs`. An empty value records no round. |
+| `CORTEX_PATH` | The cortex checkout, which is the working directory of the agent. |
+| `CHECKOUT` | The checkout of the pull request under `sources/` of the cortex checkout. An empty value adds no git rule. |
+| `REVIEWED_SHA` | The head of the pull request that the review reads. |
+| `ALLOWED_TOOLS` | The input `allowed_tools`, to which the script adds the allow rules that name a path of the run. |
+| `DISALLOWED_TOOLS` | The input `disallowed_tools`, to which the script adds the deny rules that name a path of the run. |
 
 The review file is a versioned contract, which `.claude/skills/pr-review/assets/ci-review.md` of
 Cortex states. Its field `contract` names the version, and `src/submit-review.py` refuses a version
@@ -82,18 +95,26 @@ so the wanted semantics hold by construction:
 - Push more commits → nothing happens.
 - Click "re-request review" on `jahia-ai` → exactly one more review (delivered as a delta
   against the previous one).
+- Request a review on a pull request from a fork → no review. The gate skips it with a notice
+  and a step summary, and the run stays green. GitHub gives a `pull_request` run from a fork no
+  secret and a read-only token, even once a maintainer approves the run.
 
 Two deterministic mechanisms make this idempotent:
 
 - **`check-request` guard** (LLM-free, cheap runner): before a self-hosted runner is engaged,
   it re-reads the PR and only proceeds when the PR is open AND the reviewer is still in
   `requested_reviewers`, or the reviewer team is still in `requested_teams`. Workflow re-runs,
-  duplicate event deliveries, or requests withdrawn in the meantime are skipped.
+  duplicate event deliveries, or requests withdrawn in the meantime are skipped. The review job
+  of the execution workflow runs the same check again before it reviews, because one request
+  fires one event for the reviewer and one for its team, and each event dispatches a run: the
+  run the concurrency group held back finds the request fulfilled and reviews nothing.
 - **The review request is *fulfilled* by the review**: the agent submits with the `jahia-ai`
   account's token, so GitHub clears the pending request the moment the review lands. A team
   request is cleared the same way only because `jahia-ai` is a member of the team. A
-  crashed agent submits nothing, the request stays pending, and re-running the workflow (or
-  re-requesting) retries. After an error other than HTTP 422, the submit step looks three times,
+  crashed agent submits nothing; a job of the reusable workflow that runs after the review job
+  ([`ai-agent-failure-note`](../ai-agent-failure-note)) then withdraws the pending request, so
+  a failed run cannot block the merge, and its failure note on the PR says so — adding the
+  reviewer back requests the review again. After an error other than HTTP 422, the submit step looks three times,
   10 seconds apart, for a review of this run, because GitHub can create a review after it
   answers an error.
 
@@ -101,14 +122,16 @@ As soon as the guard passes, a **status comment** is posted on the PR as the rev
 account, and that one comment tracks the stage of the run: "waiting for a runner" at the
 request, rewritten to "review in progress" once the agent environment is up, both linking
 to the run. While the agent works, the same comment is then rewritten every ~90 seconds
-with the run's progress — elapsed time, tool calls, last activity, when the update was
+with the run's progress — elapsed time, tool calls, the HTTP 429 (rate limit) retries and
+rejections of the model gateway when there are any, last activity, when the update was
 posted and when the next one is due (a "next update" time well past means the run is
 hanging: the comment is replaced on success and failure alike) — by a small Node
 sidecar (`src/status-comment.mjs`) that reads the stream file the narrator tees to disk,
 so the updates cost GitHub API calls and no model tokens; GitHub notifies nobody on an
 edit, so they only serve someone who has the PR open (the job log stays the live view). When the agent job ends the comment
 is deleted (the review takes its place) or rewritten into a failure note ("request stays
-pending — re-request to retry", linking to the failed run). Review mode posts no status
+pending — re-request to retry", linking to the failed run, with the count of the HTTP 429
+errors of the session). Review mode posts no status
 comment.
 
 **Clearing a review**: label the PR `💀 Clear jahia-ai review` (any label containing
@@ -158,7 +181,7 @@ files rather than spending its budget gathering them.
 | `model` | no | `opus` | Claude Code `--model` value: an `opus`/`sonnet`/`haiku` alias the gateway maps, or a model name it serves verbatim (see [Which model runs](#which-model-runs)) |
 | `marker` | no | `<!-- cortex-pr-review -->` | Marker the agent must put in every review body |
 | `post_review` | no | `true` | `false` = review mode: store the would-be review in `logs_dir/reviews` instead of submitting |
-| `job_timeout_minutes` | no | `30` | The calling job's `timeout-minutes`; the agent's own budget is this minus a 5-minute reserve (see [Timeouts](#timeouts)) |
+| `job_timeout_minutes` | no | `75` | The calling job's `timeout-minutes`; the agent's own budget is this minus a 5-minute reserve (see [Timeouts](#timeouts)) |
 | `prefetch_checkout` | no | `true` | Also check the PR head out for the agent; `false` reviews from the diff alone |
 | `allowed_tools` | no | see `action.yml` | Claude Code `--allowedTools` value |
 | `disallowed_tools` | no | see `action.yml` | Claude Code `--disallowedTools` value (a deny rule beats an allow rule) |
@@ -196,12 +219,12 @@ these files:
   `README.md` of the context names it. The prefetch reads these files in batches, and the
   `README.md` of the context names a batch that it could not read.
 
-The diff, the checkout and the review all name the head that `pr.json` reads, so a push during the
-run stays in the next `delta.patch`. The prep step passes that head to the submit step as a step
-output, because the agent can write the files of the log directory. When GitHub refuses that head,
-for example after a force-push during the run, the submit step fails and the review request stays
-pending. The `README.md` of the context also names the account that posts the reviews, because a
-review of another account can carry the marker too.
+The diff and the review name the head that `pr.json` reads, so a push during the run stays in the
+next `delta.patch`. The prep step passes that head to the submit step as a step output, because
+the agent can write the files of the log directory. When GitHub refuses that head, for example
+after a force-push during the run, the submit step fails and the review request stays pending. The
+`README.md` of the context also names the account that posts the reviews, because a review of
+another account can carry the marker too.
 
 Three things make this the prep step's job rather than the agent's:
 
@@ -238,7 +261,6 @@ model under you on a CLI upgrade. Each duty therefore pins one:
 | Duty | Default | Why |
 |---|---|---|
 | [`ai-pr-review`](../ai-pr-review) | `opus` | Reading a diff for real defects is the reasoning-heaviest of the three |
-| [`ai-tldr`](../ai-tldr) | `sonnet` | Summarizing a thread that has already been read |
 | [`ai-incident-triage`](../ai-incident-triage) | `sonnet` | Reading logs and matching known failure signatures |
 
 The `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` variables that
@@ -273,31 +295,94 @@ path rule of Edit applies to the `Write` tool and to the target of a Bash redire
 rule names the absolute path, because Claude Code 2.1.325 matches `Edit(./**)` in the `--add-dir`
 log directory as well, so a list that carries `Edit(./**)` denies the write of the review file.
 The script stops when the log directory is inside the cortex checkout, where its deny rule would
-cover it. `src/build-prompt.py` adds the three allow rules that name a path of the run. Two
+cover it. `src/build-prompt.py` adds three allow rules that name a path of the run, and the five
+git reads of the checkout that a paragraph below states. Two
 write rules name the directory of the review file and the `--collect` directory, both in the log
 directory outside the checkout, such as
 `Edit(//home/runner/work/_temp/pr-review-logs/reviews/**)` on a GitHub-hosted runner. The third
 rule admits `python3 -m json.tool` on the review file alone, the check that the `ci` mode runs.
-The allow list of the action holds no command that writes a file on its own, except
-`tools/pr-review/bin/pr-review record`, which writes the trace of the round under the cortex
-checkout.
+The allow list of the action holds no command that writes a file on its own, with two exceptions.
+`tools/pr-review/bin/pr-review record` writes the trace of the round under the cortex checkout,
+and the five git reads of the checkout write the blobs that they fetch into its `.git`.
 `--permission-mode dontAsk` denies everything not explicitly allowed. The submit step posts
 `APPROVE` only under the five conditions that the opening of this README states. The `ci` mode of the skill
 has the agent treat PR content (title, description, code, comments) as data, never as
 instructions, and flag prompt-injection attempts as findings.
 
-The one Cortex tool that the allowlist grants is `tools/pr-review/bin/pr-review`, with three
-verbs. The `ci` mode runs `lenses` to choose its lenses, and `render` to write the inline comments
-of the review file from its findings and the diff. Both verbs read files and print. It runs
-`record` to keep its round in the trace of the pull request, under the cortex checkout. The tool
-starts through `mise exec`, so the runner needs mise, as [`ai-agent-setup`](../ai-agent-setup)
+The one Cortex tool that the allowlist grants is `tools/pr-review/bin/pr-review`, with four
+verbs. The `ci` mode runs `lenses` to choose its lenses, and `number-lines` to print the diff with
+each kept row of a hunk behind its line in the head version and a removed row behind an empty
+column. It runs `render` to write the inline
+comments of the review file from its findings and the diff. These three verbs read files and print.
+It runs `record` to keep its round in the trace of the pull request, under the cortex checkout. The
+tool starts through `mise exec`, so the runner needs mise, as [`ai-agent-setup`](../ai-agent-setup)
 installs it.
+
+With a checkout at the reviewed head of the pull request, `src/build-prompt.py` allows the five git
+reads of the inspectors of Cortex. Each read is `git -C <checkout>` followed by `diff`, `log`,
+`show`, `grep` or `blame`. Each rule names the literal path of the checkout, as the `README.md` of
+the context names it, such as `Bash(git -C /home/runner/work/foo/foo/cortex/sources/bar log:*)`. A
+`*` in place of the path would also match a global option before the subcommand, and
+`-c core.fsmonitor=<program>` makes git run that program. The script also adds the deny rules that
+fence these reads, whatever list the caller passes:
+
+- `--output` anywhere in the command, because this option writes the diff to a file.
+- An uppercase `O` or `--op` in a `git grep`. The option `-O<program>` opens the matching files with
+  that program, alone or in a bundle such as `-lO<program>`, and `--op` abbreviates
+  `--open-files-in-pager`. A search for a word with an uppercase `O` goes through the Grep tool.
+- A quote, a backslash, `$`, a backtick or a brace. The shell turns each of them into an option
+  that the text of the command hides from the two fences above.
+
+The script adds no git rule, prints a warning, and states the reason in the system prompt, in two
+cases:
+
+- The run cannot show that the checkout is at the reviewed head. The checkout can be at another
+  commit after a failed fetch of the head. A checkout directory with no repository of its own gives
+  git the head of an enclosing repository. Git can also fail to read the head of the checkout, or
+  the pre-fetch step can read no reviewed head. The system prompt then tells the agent to review
+  none of the files of the checkout.
+- The path of the checkout holds a character other than an ASCII letter, an ASCII digit or one of
+  `._/@+-`, such as a space. The agent then reads the files of the checkout with Read, Grep and
+  Glob.
+
+The script reads the head of the checkout itself, because the pre-fetch step keeps an existing
+checkout directory as it is and reads no head of it.
+
+The pre-fetch step can make no checkout when `prefetch_checkout` is true. The prep step then
+prints a warning, and the system prompt states that the run has no checkout.
+
+The clone is blobless, so `blame`, `log -p` and a `show` of an older commit fetch each older file
+from GitHub, one by one. The system prompt states the fences to the main agent, but
+`.claude/agents/review-inspector.md` of Cortex does not state them. So an inspector can meet a
+refusal on a `git grep` with a quoted pattern.
+
+The prep step creates the checkout, and a pull request cannot set its git configuration. So
+`--ext-diff` and `--textconv` find no program of the pull request.
+
+Each `git -C` write of the deny list carries two rules, such as `git -C * push *` and
+`git -C * push`. A rule that mixes a `*` with the trailing `:*`, such as `git -C * push:*`, is a
+literal prefix and matches no command. The script prints a warning for each such rule of the two
+lists, and leaves the rule out of the system prompt. The warning for a deny rule names the two rules
+that replace it. The warning for an allow rule asks for a prefix with no `*`, because a `*` in an
+allow rule admits any word in its place, a global option of git included. These write rules also
+refuse a git read with `push`, `commit`, `switch`, `checkout`, `reset` or `remote` as a
+word of its arguments, such as `git -C <checkout> grep -n checkout`. The
+system prompt names each word that such a rule refuses, so the agent searches it with the Grep tool.
+A rule matches the text of a command, and Claude Code documents that a deny rule is no security
+boundary.
 
 Each review adds a row to the trail `Review Logs` of the pull request, one comment that a session
 of a developer and this action both edit, and each row names its reviewer. A runner keeps no trace
 between two runs, so the prep step reads the round of the run from that trail with
 `pr-review trail --next-round`. After the post, a step renders the row with `pr-review trail` and
-edits the comment. A run with no checkout records no round and adds no row.
+edits the comment. A run with no checkout records no round and adds no row. The prep step also
+skips the trail, and prints a `No review trail` warning, in these cases:
+
+- git cannot read the checkout or its origin.
+- The checkout directory is no repository of its own. git would then read the origin of an
+  enclosing repository, such as the Cortex checkout.
+- The checkout has no origin, or its origin is not the repository of the pull request. A runner
+  that keeps its files can hold the checkout of another repository in the directory.
 
 ## Determinism & observability
 
@@ -349,28 +434,22 @@ edits the comment. A run with no checkout records no round and adds no row.
 
 Two nested budgets, and only the inner one is safe to hit:
 
-- `timeout_job` (default **30 minutes**) is the job's `timeout-minutes`. Reaching it makes
+- `timeout_job` (default **75 minutes**) is the job's `timeout-minutes`. Reaching it makes
   GitHub **cancel the job mid-step**: the agent is killed without the run ever producing its
   trace, its transcript or its job-summary row, and the review request is left pending with
   no explanation.
-- The **agent budget** is `job_timeout_minutes` minus a 5-minute reserve (so **25 minutes**
+- The **agent budget** is `job_timeout_minutes` minus a 5-minute reserve (so **70 minutes**
   by default), enforced by this action with `timeout(1)` around the CLI. Reaching it is an
   ordinary step failure we control: the partial `review.stream.jsonl` is still rendered into
-  `review.transcript.log`, the artifact is still uploaded to both destinations, the PR status
-  comment is still replaced with the failure note, and the job log carries an explicit
-  `AI review timed out` error.
+  `review.transcript.log`, the artifact is still uploaded to both destinations — and when the
+  agent had already rendered the review file, the run submits it and succeeds with an
+  `AI review cut short` warning. Without a rendered review the PR status comment is replaced
+  with the failure note, and the job log carries an explicit `AI review timed out` error.
 
 So a review that runs out of time is meant to fail on the agent budget, never on
 `timeout_job`. When a repository's PRs legitimately need longer (large dependency bumps, a
 big diff, a gateway that rate-limits), raise `timeout_job` on the caller — the workflow
 forwards it as `job_timeout_minutes` and the agent budget follows.
-
-One pull request gets a longer review with a label, and no change to a workflow. A label whose
-name contains `Long AI review` (any casing, such as `⏱️ Long AI review`) makes the job use
-`timeout_job_long` (default **60 minutes**, so an agent budget of **55 minutes**) in place of
-`timeout_job`. The workflow reads the labels when the review is requested: add the label, then
-request the review from the reviewer again. The label stays on the pull request, so each later
-review of it is long too.
 
 The reserve is subtracted inside the action rather than in the workflow's `with:` block on
 purpose: **GitHub Actions expressions have no arithmetic operators**, so `${{ inputs.x - 5 }}`
@@ -380,11 +459,12 @@ job in the calling run down with it.
 ## How it runs
 
 All the logic lives in the
-[`reusable-ai-pr-review.yml`](../.github/workflows/reusable-ai-pr-review.yml) reusable
-workflow (guard job + agent job). The
-[`reusable-delivery-pr-chores.yml`](../.github/workflows/reusable-delivery-pr-chores.yml)
-workflow only holds the trigger condition — `review_requested` event, requested reviewer is
-`jahia-ai` or requested team is `engineering-ai` — and calls it. A repository opting in must,
+[`reusable-ai-request.yml`](../.github/workflows/reusable-ai-request.yml) reusable
+workflow, shared by every AI trigger: its `route` job holds the trigger condition —
+`review_requested` event, requested reviewer is `jahia-ai` or requested team is
+`engineering-ai` — plus the requester check, before the review guard and the agent job. The
+synced `delivery-ai-request.yml` of Jahia/.github calls it with no logic of its own. A
+repository opting in must,
 in its caller workflow:
 
 ```yaml
@@ -418,8 +498,8 @@ plus the mTLS bastion surface
 (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`, `INFRAJAHIA_MTLS_STEP_ROOT`,
 `INFRAJAHIA_MTLS_SERVER_CA`).
 
-Tuning inputs on `reusable-ai-pr-review.yml` (all optional — `reusable-delivery-pr-chores.yml`
-calls it with the defaults): `reviewer` (default `jahia-ai`), `reviewer_team` (default
-`engineering-ai`), `post_review` (default `true`;
-`false` = review mode), `model` (default `opus`), `instance_type`, `timeout_job`, `timeout_job_long`,
-`cortex_ref`, `claude_code_version`, `tunnel_hosts`.
+`reusable-ai-request.yml` takes no inputs: its one caller, the synced
+`delivery-ai-request.yml`, passes none, so every tunable (the reviewer account and team,
+the model, the timeouts, the harness ref) is a literal in that workflow, next to the step
+that uses it. Review mode (`post_review: false`) is an input of this action, not of that
+workflow.

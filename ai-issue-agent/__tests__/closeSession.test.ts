@@ -4,7 +4,7 @@ import { sampleState } from './fixtures'
 const nowIso = '2026-10-23T14:10:00.000Z'
 
 describe('closeSession', () => {
-  it('releases its own lock, closes the session entry and grows the ledger', () => {
+  it('releases its own lock and closes the session entry', () => {
     const next = closeSession({
       state: sampleState(),
       runId: 42,
@@ -14,7 +14,6 @@ describe('closeSession', () => {
       nowIso,
     })
     expect(next.lock).toBeNull()
-    expect(next.ledgerSeconds).toBe(95 + 600)
     expect(next.sessions[0]).toMatchObject({ endedAt: nowIso, seconds: 600, outcome: 'success' })
   })
 
@@ -52,6 +51,5 @@ describe('closeSession', () => {
       outcome: 'cancelled',
       endedAt: nowIso,
     })
-    expect(next.ledgerSeconds).toBe(95 + 120)
   })
 })

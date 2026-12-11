@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   unittest:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, slim]
     defaults:
       run:
         working-directory: ai-bug-scoring

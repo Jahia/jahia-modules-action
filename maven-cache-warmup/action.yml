@@ -28,15 +28,20 @@ inputs:
     description: Distribution Java to install in the environment
     required: false  
     default: 'temurin'
+  maven-version:
+    description: Version of Maven to install. Maven 3.10 drops the taglib package imports of a JSP module.
+    required: false
+    default: '3.9.16'
 
 runs:
   using: "composite"
   steps:
     - name: Setup Maven Action
-      uses: s4u/setup-maven-action@6c4e9964d4ecb8f1026310cd8618791fd51a8016 #v1.19.0
+      uses: s4u/setup-maven-action@5d4481650d2563723ad6c5e8f009ac8fd746e3e8 #v1.22.0
       with:
         java-version: ${{ inputs.java-version }}
         java-distribution: ${{ inputs.java-distribution }}      
+        maven-version: ${{ inputs.maven-version }}
 
     - name: Set Maven repository path
       shell: bash
