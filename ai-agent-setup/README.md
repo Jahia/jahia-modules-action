@@ -39,6 +39,12 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
 8. Runs two live checks and fails fast if either breaks: a hello-world round trip through the
    gateway (auth, model aliases, network path), then a cortex-awareness question the agent can
    only answer if the harness actually loaded (it must name the `analyze-jahia-ci` skill).
+   Each check writes its result and its stderr to `$RUNNER_TEMP/ai-agent-setup-logs`
+   (`smoke.result.json`, `cortex-check.result.json`). When the gateway refuses a check, the
+   error names its HTTP status and its message, such as a 429 for a usage limit, which the CLI
+   reports as an unrecognized model. A job that uploads that folder as the `ai-agent-setup-logs`
+   artifact when the setup fails lets [`ai-agent-failure-note`](../ai-agent-failure-note) count
+   the 429 in its note.
 
 This action is **use-case agnostic**: incident triage
 ([`ai-incident-triage`](../ai-incident-triage)) is its first consumer, but any future

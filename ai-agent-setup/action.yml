@@ -333,26 +333,48 @@ runs:
 
     # A real end-to-end round trip (CLI -> gateway -> model): auth, model aliases and the
     # network path are all exercised, so a broken setup fails HERE, not mid-agent-run.
+    # The result and the stderr stay in $RUNNER_TEMP/ai-agent-setup-logs, a fixed path: the
+    # calling job uploads that folder as the ai-agent-setup-logs artifact when the setup fails,
+    # and ai-agent-failure-note reads the HTTP status of the gateway from it.
     - name: Smoke-test the model gateway (hello world)
       if: inputs.skip_smoke_tests != 'true'
       shell: bash
       run: |
         export PATH="$HOME/.local/bin:$PATH"
-        OUTPUT=$(claude -p "Reply with exactly one word: ok" --permission-mode dontAsk --output-format json 2> /tmp/claude-smoke.stderr) || {
-          echo "::error::Claude Code smoke test failed — the agent cannot reach the model through the gateway"
-          tail -5 /tmp/claude-smoke.stderr || true
-          printf '%s\n' "$OUTPUT" | tail -5
-          exit 1
-        }
-        printf '%s' "$OUTPUT" | python3 -c "
-        import json, sys
-        result = json.load(sys.stdin)
-        if result.get('is_error'):
-            print('::error::Smoke test returned an error: ' + str(result.get('result'))[:300])
+        LOG_DIR="$RUNNER_TEMP/ai-agent-setup-logs"
+        mkdir -p "$LOG_DIR"
+        set +e
+        claude -p "Reply with exactly one word: ok" --permission-mode dontAsk --output-format json \
+          > "$LOG_DIR/smoke.result.json" 2> "$LOG_DIR/smoke.stderr.log"
+        EXIT_CODE=$?
+        set -e
+        # The result names the HTTP status of the gateway and its message, which the exit code
+        # and the stderr of the CLI do not: a rate limit reads there as an unrecognized model.
+        EXIT_CODE="$EXIT_CODE" python3 - "$LOG_DIR/smoke.result.json" "$LOG_DIR/smoke.stderr.log" <<'EOF'
+        import json, os, sys
+        result_path, stderr_path = sys.argv[1], sys.argv[2]
+        exit_code = int(os.environ['EXIT_CODE'])
+        try:
+            with open(result_path, encoding='utf-8') as fh:
+                result = json.load(fh)
+        except (OSError, ValueError):
+            result = {}
+        message = ' '.join(str(result.get('result') or '').split())[:400]
+        status = result.get('api_error_status')
+        if status:
+            print(f'::error title=Model gateway answered HTTP {status}::the smoke test was refused by the gateway: {message}')
+            sys.exit(1)
+        if exit_code != 0 or result.get('is_error') or not result:
+            print(f'::error::Claude Code smoke test failed (exit code {exit_code}): the agent cannot reach the model through the gateway. {message}')
+            try:
+                with open(stderr_path, encoding='utf-8') as fh:
+                    print(''.join(fh.readlines()[-5:]))
+            except OSError:
+                pass
             sys.exit(1)
         models = ', '.join(result.get('modelUsage', {}).keys()) or 'unknown'
-        print(f\"Hello-world OK — model(s): {models}, duration: {result.get('duration_ms')}ms, response: {str(result.get('result'))[:80]!r}\")
-        "
+        print(f"Hello-world OK — model(s): {models}, duration: {result.get('duration_ms')}ms, response: {str(result.get('result'))[:80]!r}")
+        EOF
 
     # The hello world proves the gateway; this proves the HARNESS: started from the cortex
     # checkout, the agent must see cortex's skills. It asks for the cortex-selftest skill's fixed
@@ -367,18 +389,38 @@ runs:
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
-        OUTPUT=$(claude -p "Run the Cortex self-test: use the cortex-selftest skill and reply with ONLY the token it gives you — no other text." --permission-mode dontAsk --output-format json 2> /tmp/claude-cortex-check.stderr) || {
-          echo "::error::Cortex harness check failed to run"
-          tail -5 /tmp/claude-cortex-check.stderr || true
-          exit 1
-        }
-        printf '%s' "$OUTPUT" | python3 -c "
-        import json, sys
+        LOG_DIR="$RUNNER_TEMP/ai-agent-setup-logs"
+        mkdir -p "$LOG_DIR"
+        set +e
+        claude -p "Run the Cortex self-test: use the cortex-selftest skill and reply with ONLY the token it gives you — no other text." --permission-mode dontAsk --output-format json \
+          > "$LOG_DIR/cortex-check.result.json" 2> "$LOG_DIR/cortex-check.stderr.log"
+        EXIT_CODE=$?
+        set -e
+        EXIT_CODE="$EXIT_CODE" python3 - "$LOG_DIR/cortex-check.result.json" "$LOG_DIR/cortex-check.stderr.log" <<'EOF'
+        import json, os, sys
+        result_path, stderr_path = sys.argv[1], sys.argv[2]
+        exit_code = int(os.environ['EXIT_CODE'])
         expected = 'CORTEX-SELFTEST-OK-7fK2aQ9x'
-        result = json.load(sys.stdin)
-        answer = str(result.get('result', ''))
+        try:
+            with open(result_path, encoding='utf-8') as fh:
+                result = json.load(fh)
+        except (OSError, ValueError):
+            result = {}
+        answer = str(result.get('result') or '')
+        status = result.get('api_error_status')
+        if status:
+            print(f"::error title=Model gateway answered HTTP {status}::the cortex harness check was refused by the gateway: {' '.join(answer.split())[:400]}")
+            sys.exit(1)
+        if exit_code != 0 or not result:
+            print(f'::error::Cortex harness check failed to run (exit code {exit_code})')
+            try:
+                with open(stderr_path, encoding='utf-8') as fh:
+                    print(''.join(fh.readlines()[-5:]))
+            except OSError:
+                pass
+            sys.exit(1)
         if result.get('is_error') or expected not in answer:
             print('::error::The agent does not see the cortex harness (expected the cortex-selftest token). Answer: ' + answer[:200])
             sys.exit(1)
         print('Cortex harness OK — cortex-selftest token returned')
-        "
+        EOF
