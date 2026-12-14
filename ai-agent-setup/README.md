@@ -26,7 +26,9 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
    hardcoded collector included, so every later `claude` step of the job launches under it.
    Leave the input empty and the run reports nothing: the action then exports cortex's standing
    refusal (`CORTEX_TELEMETRY=off`) to `$GITHUB_ENV` instead, so the harness's session-start
-   notice does not ask the headless agent a question nobody is there to answer.
+   notice does not ask the headless agent a question nobody is there to answer. In both cases
+   it exports `CORTEX_LAUNCHER=1`: this action stands in for the `cortex` command, so the
+   harness's session-start check does not ask the headless agent to restart through it.
 6. Installs [mise](https://mise.jdx.dev) and runs `mise install` and `mise run libraries` in
    the cortex checkout. Every cortex tool launches through `mise exec` (cortex ADR-0031),
    including the fail-closed guards cortex runs before every file write — without mise the
