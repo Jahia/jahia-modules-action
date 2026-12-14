@@ -1,0 +1,119 @@
+# ai-harnesses
+
+The agent CLIs that [`ai-agent-setup`](../ai-agent-setup) installs and [`ai-agent-run`](../ai-agent-run)
+runs, one directory per harness. Both actions hold only the steps common to every harness, and
+call the phase scripts of the harness the workflow chose by path: no step of theirs names a
+harness. Adding a harness is adding a directory here, and changing how one harness behaves
+touches that directory alone.
+
+| Directory | CLI |
+|---|---|
+| [`claude-code/`](claude-code) | [Claude Code](https://code.claude.com), started from the cortex checkout so the cortex harness loads |
+| [`vibe/`](vibe) | [Mistral Vibe](https://mistral.ai), with the cortex checkout as its working directory only |
+
+These are not actions: a consumer calls `ai-agent-setup` and `ai-agent-run`, never a script here.
+The actions reach this directory as `$GITHUB_ACTION_PATH/../ai-harnesses`, a path inside the same
+checkout of this repository, so a script always comes from the same ref as the action that runs it.
+
+## How a workflow chooses
+
+A workflow passes `harness` to `ai-agent-setup` alone, resolved as
+`inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code'`, because a composite action cannot
+read the `vars` context. The [README of `ai-agent-setup`](../ai-agent-setup/README.md#choosing-the-harness)
+states the three levels. `ai-agent-setup` exports the name as the `AGENT_HARNESS` job environment
+variable, and every later step of the job follows it:
+
+- `ai-agent-run` runs the agent on it. Unset, as behind an `ai-agent-setup` that predates the
+  switch, it means `claude-code`.
+- A dedicated duty that drives a CLI itself, such as [`ai-pr-review`](../ai-pr-review), calls
+  [`require.sh`](require.sh) as its first step, with the harnesses it runs on. Any other harness
+  fails the duty at once, with an error that names the override.
+
+[`resolve.sh`](resolve.sh) turns a name into the directory of the harness. It refuses a name that
+is not a directory here holding `install.sh` and `run.sh`, and its error lists the names it
+accepts.
+
+## The phases
+
+Each phase is a bash script that the action runs with `bash`, so no file mode matters. A phase
+the harness has no use for is left out, where the table allows it.
+
+| Script | Required | Run by | Working directory | Job |
+|---|---|---|---|---|
+| `install.sh` | yes | `ai-agent-setup`, first | the workspace | Install the CLI, configure its credentials |
+| `prepare.sh` | no | `ai-agent-setup`, after the cortex checkout | the cortex checkout | Whatever the CLI needs in that checkout |
+| `smoke.sh` | no | `ai-agent-setup`, last, unless `skip_smoke_tests` | the cortex checkout | Fail on a broken setup before any duty starts |
+| `run.sh` | yes | `ai-agent-run` | the cortex checkout | Run one headless session |
+| `after-run.sh` | no | `ai-agent-run`, once the session ends | the cortex checkout | Check the finished session; warnings only, its exit status is ignored |
+| `progress.jq` | no | `ai-agent-run`, as `jq -R -f` over the stream | — | One job-log line per stream event; never print a tool result |
+
+### What a phase reads
+
+Every input of the action reaches the phase as `INPUT_<NAME>`, upper case, such as
+`INPUT_CLAUDE_CODE_VERSION`. A phase reads the inputs it knows and ignores the rest, so an input
+of one harness costs another nothing. A new input of a harness is declared on the action, and
+added to the `env` of the step that runs the phase.
+
+`run.sh` and `after-run.sh` also get:
+
+| Variable | Value |
+|---|---|
+| `PROMPT_FILE` | The prompt, `log_dir/agent.prompt.md` |
+| `LOG_DIR` | The resolved `log_dir`, which the caller uploads |
+| `STREAM_FILE` | `log_dir/agent.stream.jsonl` |
+| `AGENT_MODEL` | The `model` input; empty means the default of the harness |
+| `BUDGET_MINUTES` | The wall clock of the session, empty for none |
+
+### What a phase must leave
+
+`install.sh` puts the CLI on the `PATH` of the job (`$GITHUB_PATH`), and writes to `$GITHUB_ENV`:
+
+- `AGENT_CLI_VERSION`: the version the CLI prints, which becomes the `agent_version` output.
+- `AGENT_USES_GATEWAY`: `true` when the CLI talks to the LiteLLM gateway, so the action checks that
+  the gateway is reachable, or `false` on an opt-in vendor credential.
+
+`run.sh` writes the session stream to stdout and its diagnostics to stderr: the action sends the
+first to `agent.stream.jsonl` and the second to `agent.stderr.log`. Its file descriptor 3 is the
+job log, for a notice that must reach a reader. It ends with `exec` of the CLI, so the budget
+signal of the action reaches the CLI itself. The action owns the budget (`timeout` at
+`BUDGET_MINUTES`), the exit code and the error lines, the same for every harness.
+
+## claude-code
+
+The phases are those of the Claude Code path that `ai-agent-setup` always had: the native
+installer, the gateway or OAuth credentials, the cortex telemetry environment, mise, the
+`cortex-secret-mask` mod and the pre-trust of the checkout in `prepare.sh`, then a hello world and
+the `cortex-selftest` token in `smoke.sh`. `after-run.sh` warns when the stream's init event names
+no secret mask.
+
+## vibe
+
+`install.sh` installs the `mistral-vibe` package in a virtualenv of its own, `~/.vibe-venv`, so the
+runner's Python stays untouched and the pin is a pip version. Vibe reads its provider from the
+`config.toml` of its `VIBE_HOME`, not from the environment, so the same phase writes that file:
+
+- One provider: the OpenAI-compatible `/v1` route of the LiteLLM gateway, or api.mistral.ai with
+  the opt-in `mistral_api_key`.
+- One `[[models]]` block for each name of `vibe_models`, because Vibe runs only a model its
+  `config.toml` declares. The first name is `active_model`, the default of a run that names none.
+- Telemetry, update checks, connectors, MCP and notifications off, and no automatic approval, so
+  a CI agent calls the model and nothing else. These keys follow the locked worker template of an
+  internal Jahia Vibe fleet.
+
+Vibe writes its state back into the `config.toml` it runs with: a model change is saved, and it
+edits tool lists. The file is therefore a **template**, exported as `VIBE_HOME_TEMPLATE`, and
+`run.sh` and `smoke.sh` each copy it to a fresh directory. `run.sh` appends the
+`vibe_tool_permissions` fragment to its copy, and passes `--time-limit` one minute below the
+budget, so Vibe closes the session itself before the action stops it. No `prepare.sh` and no
+`after-run.sh`: Vibe loads nothing from the cortex checkout.
+
+## Adding a harness
+
+1. Add a directory with `install.sh` and `run.sh`, and the optional phases it needs.
+2. Declare its inputs on `ai-agent-setup` or `ai-agent-run`, and add each to the `env` of the
+   step that runs the phase, as `INPUT_<NAME>`.
+3. Add it to the table at the top of this file, and to the `harness` choice of
+   [`test-ai-agent-run.yml`](../.github/workflows/test-ai-agent-run.yml), then dispatch that
+   workflow on the branch with the new harness.
+
+A dedicated duty stays on the harnesses its `require.sh` call names until it is ported.

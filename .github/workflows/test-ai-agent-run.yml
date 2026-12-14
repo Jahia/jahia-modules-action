@@ -81,7 +81,6 @@ jobs:
         id: run
         uses: ./ai-agent-run
         with:
-          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           prompt: "Write a haiku about scheduled CI agents to ${{ runner.temp }}/agent-run-test/haiku.md, then stop. Do nothing else."
           # runner.temp is absolute, so the single leading / renders the // of an absolute
           # path rule; a second slash here renders /// and the rule never matches.

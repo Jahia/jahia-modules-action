@@ -198,7 +198,6 @@ jobs:
         id: triage
         uses: jahia/jahia-modules-action/ai-incident-triage@v2
         with:
-          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           issues: ${{ needs.select-issues.outputs.issues }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}

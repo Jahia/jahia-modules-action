@@ -180,7 +180,6 @@ jobs:
         id: run
         uses: jahia/jahia-modules-action/ai-issue-agent/run@v2
         with:
-          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           issue_url: ${{ needs.plan.outputs.issue_url }}
           target: ${{ needs.plan.outputs.origin_target }}
           request: ${{ inputs.prompt }}
@@ -315,7 +314,6 @@ jobs:
         id: review
         uses: jahia/jahia-modules-action/ai-pr-review@v2
         with:
-          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           pr_url: ${{ needs.plan.outputs.issue_url }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}

@@ -2,7 +2,10 @@
 
 Provisions a self-hosted runner to run an agent CLI headlessly: [Claude Code](https://code.claude.com)
 by default, or [Mistral Vibe](https://mistral.ai) with `harness: vibe` — see
-[Choosing the harness](#choosing-the-harness). The Claude Code path:
+[Choosing the harness](#choosing-the-harness). The action holds the steps common to every
+harness (gateway check, cortex checkout, GitHub CLI, prerequisites); what a harness does in its
+own way lives in [`ai-harnesses/<harness>/`](../ai-harnesses/README.md). With the default
+harness, the job gets:
 
 1. Installs the Claude Code CLI (native installer, no Node.js required).
 2. Points it at the Jahia **LiteLLM gateway** by exporting `ANTHROPIC_BASE_URL`,
@@ -40,7 +43,8 @@ by default, or [Mistral Vibe](https://mistral.ai) with `harness: vibe` — see
    how each duty uses it.
 8. Runs two live checks and fails fast if either breaks: a hello-world round trip through the
    gateway (auth, model aliases, network path), then a cortex-awareness question the agent can
-   only answer if the harness actually loaded (it must name the `analyze-jahia-ci` skill).
+   only answer if the harness actually loaded (it must return the token of the
+   `cortex-selftest` skill).
 
 This action is **use-case agnostic**: incident triage
 ([`ai-incident-triage`](../ai-incident-triage)) is its first consumer, but any future
@@ -48,8 +52,8 @@ agent-on-runner duty should reuse it as-is.
 
 ## Choosing the harness
 
-The `harness` input switches the CLI this action installs: `claude-code` (the default) or
-`vibe`. A composite action cannot read the `vars` context, so the choice is resolved **in the
+The `harness` input names a directory of [`ai-harnesses/`](../ai-harnesses/README.md):
+`claude-code` (the default) or `vibe`. A composite action cannot read the `vars` context, so the choice is resolved **in the
 calling workflow**, at the first point of the pipe that can read it, with one expression every
 AI workflow of this repository uses:
 
@@ -67,27 +71,28 @@ That gives three levels, strongest first:
 3. **`claude-code`** — the default when neither says otherwise, so nothing changes for a caller
    that never heard of the switch.
 
-With `harness: vibe` the action installs the `mistral-vibe` Python package (pinned by
-`vibe_version`) in a virtualenv of its own, and replaces the credential and telemetry steps
-with one that writes a **`VIBE_HOME` template**: a locked `config.toml` naming the provider
-(the LiteLLM gateway's OpenAI-compatible `/v1` route with the same `anthropic_base_url` and
-`anthropic_auth_token` inputs, or api.mistral.ai with the opt-in `mistral_api_key`) and the
-`vibe_models` list (the `AI_VIBE_MODELS` organization variable in the reusable workflows).
-Telemetry, updates, connectors and MCP are off in that file, following the locked worker
-template of an internal Jahia Vibe fleet. It is a template, never a running `VIBE_HOME`:
-Vibe writes state back into its `config.toml`, so each run of
-[`ai-agent-run`](../ai-agent-run) copies it to a fresh directory, through the
-`VIBE_HOME_TEMPLATE` job environment variable. The gateway connectivity check and a Vibe
-hello-world smoke test still run; the cortex-specific steps (telemetry, mise, secret mask,
-cortex-awareness check) do not — Vibe loads no cortex harness, and the checkout is only the
-agent's working directory.
+The action exports the choice as the `AGENT_HARNESS` job environment variable, so the later
+steps of the job follow it with no input of their own: [`ai-agent-run`](../ai-agent-run) runs
+the agent on that harness, and each dedicated duty checks it.
+
+With `harness: vibe` the job gets the `mistral-vibe` Python package (pinned by `vibe_version`)
+in a virtualenv of its own, and a **`VIBE_HOME` template**: a locked `config.toml` naming the
+provider (the LiteLLM gateway's OpenAI-compatible `/v1` route with the same
+`anthropic_base_url` and `anthropic_auth_token` inputs, or api.mistral.ai with the opt-in
+`mistral_api_key`) and the `vibe_models` list (the `AI_VIBE_MODELS` organization variable in
+the reusable workflows). The gateway check and a hello-world smoke test run; the cortex-specific
+steps of the default harness (telemetry, mise, secret mask, cortex-awareness check) do not,
+because Vibe loads no cortex harness and the checkout is only the agent's working directory.
+The [README of `ai-harnesses/`](../ai-harnesses/README.md#vibe) states the choices of that
+template.
 
 The generic [`ai-agent-run`](../ai-agent-run) duty runs on either harness. The dedicated
 duties — [`ai-pr-review`](../ai-pr-review), [`ai-incident-triage`](../ai-incident-triage),
 [`ai-bug-scoring`](../ai-bug-scoring), `ai-issue-agent` — invoke the Claude Code CLI themselves
 and lean on cortex skills, so each refuses any other harness at its first step until it is
-ported; an organization-wide `AI_AGENT_HARNESS: vibe` therefore fails those duties loudly
-instead of half-running them, and a caller pins them back with `harness: claude-code`.
+ported: an organization-wide `AI_AGENT_HARNESS: vibe` fails those duties loudly instead of
+half-running them, and a caller pins them back by passing `harness: claude-code` to the
+reusable workflow.
 
 ## Requirements
 
@@ -103,7 +108,7 @@ instead of half-running them, and a caller pins them back with `harness: claude-
 
 | Name | Required | Default | Description |
 |---|---|---|---|
-| `harness` | no | `claude-code` | `claude-code` or `vibe` — see [Choosing the harness](#choosing-the-harness) |
+| `harness` | no | `claude-code` | A directory of [`ai-harnesses/`](../ai-harnesses/README.md): `claude-code` or `vibe` — see [Choosing the harness](#choosing-the-harness) |
 | `claude_code_version` | no | `stable` | Claude Code version to install (a specific version like `2.1.89`, or `stable` / `latest`) |
 | `vibe_version` | no | `latest` | Version of the `mistral-vibe` package to install with `harness: vibe` (a pip version like `3.1.4`, or `latest`) |
 | `vibe_models` | no | `''` | Comma-separated model names a Vibe agent may run on; the first is the default of a run that names none. Required with `harness: vibe` — the reusable workflows pass `vars.AI_VIBE_MODELS` |
@@ -120,17 +125,16 @@ instead of half-running them, and a caller pins them back with `harness: claude-
 | `cortex_telemetry_token` | no | `''` | Credential cortex sends with its own usage telemetry, written to the checkout's `.env`. Empty means the run reports nothing. The reusable workflows in this repository pass `secrets.CORTEX_TELEMETRY_TOKEN` |
 | `github_token` | yes | — | Token able to clone the cortex repository |
 | `reuse_installed_claude_code` | no | `false` | When `true` and a `claude` binary is on the runner, skip the download if it matches `claude_code_version`. A pinned version must equal the installed one, while `stable` and `latest` accept whatever is installed. For a runner image that bakes the CLI. |
-| `skip_smoke_tests` | no | `false` | When `true`, skip the two live checks of step 8. Each is a model round trip that takes seconds to minutes on a slow gateway. Use it only when the next step of the job is itself a model call that would fail the same way. |
+| `skip_smoke_tests` | no | `false` | When `true`, skip the smoke tests of the harness, such as the two live checks of step 8. Each is a model round trip that takes seconds to minutes on a slow gateway. Use it only when the next step of the job is itself a model call that would fail the same way. |
 
 ## Outputs
 
 | Name | Description |
 |---|---|
 | `cortex_path` | Absolute path of the cortex checkout |
-| `claude_version` | Version of the Claude Code CLI that was installed (empty with `harness: vibe`) |
-| `harness` | The harness that was installed: `claude-code` or `vibe` |
-| `vibe_version` | Version of the Vibe CLI that was installed (empty with `harness: claude-code`) |
-| `vibe_home_template` | Path of the `VIBE_HOME` template (empty with `harness: claude-code`); also exported as the `VIBE_HOME_TEMPLATE` job environment variable, which `ai-agent-run` reads |
+| `harness` | The harness that was installed |
+| `agent_version` | Version of the agent CLI that was installed, as the CLI prints it |
+| `claude_version` | Deprecated: the same value as `agent_version` |
 
 ## Gateway keys are per duty
 
@@ -145,7 +149,7 @@ each request to the duty that made it:
 A new duty gets a new key; it does not borrow one of these. An absent or wrong key fails at the
 gateway smoke test below, before any agent starts, so the job says so instead of half-running.
 
-\* Required unless `claude_code_oauth_token` is set. With neither credential the step fails at once, and says so.
+\* Required unless the opt-in credential of the harness (`claude_code_oauth_token` or `mistral_api_key`) is set. With neither credential the step fails at once, and says so.
 
 ## Using a subscription token instead of the gateway
 
