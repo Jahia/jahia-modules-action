@@ -8,13 +8,17 @@ timeout, lost its runner or was cancelled, while none of the steps of the AI job
 
 ## What it does
 
-1. Downloads the logs artifact of the session (`ai-pr-review-logs` or `ai-issue-agent-logs`).
-   The artifact is missing when the AI job died before its upload, and the note then says that
-   the errors could not be counted.
+1. Downloads the logs artifact of the session (`ai-pr-review-logs` or `ai-issue-agent-logs`),
+   and the `ai-agent-setup-logs` artifact that the job uploads when
+   [`ai-agent-setup`](../ai-agent-setup) fails, before the agent starts. With neither, the note
+   says that the errors could not be counted.
 2. Counts the HTTP 429 answers of the model gateway in each `*.stream.jsonl` file: a
    `system/api_retry` event with `error_status` 429 for each retry, and a synthetic assistant
    message for each request rejected after all its retries. A rejection in a subagent ends that
-   subagent, so the rejections of subagents are counted apart.
+   subagent, so the rejections of subagents are counted apart. A setup check whose result
+   carries `api_error_status` 429 counts as a rejection at the setup checks. The note quotes the
+   message of the last rejection, where the gateway says why it refused, such as a usage limit
+   and the time it ends.
 3. Writes the note:
    - `kind: review` withdraws the review request of the agent and of `reviewer_team`, because a
      pending request can block the merge. It then rewrites the sticky status comment of

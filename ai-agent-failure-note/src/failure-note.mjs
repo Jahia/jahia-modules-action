@@ -1,7 +1,8 @@
 // Write the failure of an AI job on the comment that follows its work, from a job that runs
 // after it. A job that runs after it still writes when the AI job hit its timeout or lost its
 // runner, which no step of the AI job survives. The note counts the HTTP 429 answers of the
-// model gateway, read from the stream file of the logs artifact.
+// model gateway, read from the stream file of the logs artifact, and from the results of the
+// setup checks of ai-agent-setup when the job failed before the agent started.
 //
 // Two kinds of comment:
 // - review: the sticky status comment of ai-pr-review, found by its marker, and created when
@@ -14,33 +15,42 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { withProgress } from '../../ai-issue-agent/run/src/progress-body.mjs'
-import { formatRateLimits, newTally, tallyStream } from './rate-limits.mjs'
+import { addTallies, formatRateLimits, tallySetupResult, tallyStream } from './rate-limits.mjs'
 
-// The tally of every *.stream.jsonl under the directory, or null with no stream file.
+// The files ai-agent-setup writes in its logs folder, one result for each setup check.
+const SETUP_RESULTS = new Set(['smoke.result.json', 'cortex-check.result.json'])
+
+// Each artifact is downloaded in a folder of its name under `dir`. The tally of its stream files
+// and setup results, with the names of the artifacts that hold one, or null with none.
 export function tallyLogs(dir) {
-  const files = []
-  const walk = (path) => {
+  const setup = []
+  const streams = []
+  const artifacts = new Set()
+  const walk = (path, artifact) => {
     let entries
     try { entries = readdirSync(path) } catch { return }
     for (const name of entries) {
       const child = join(path, name)
-      if (statSync(child).isDirectory()) walk(child)
-      else if (name.endsWith('.stream.jsonl')) files.push(child)
+      if (statSync(child).isDirectory()) walk(child, artifact ?? name)
+      else if (name.endsWith('.stream.jsonl')) { streams.push(child); artifacts.add(artifact) }
+      else if (SETUP_RESULTS.has(name)) { setup.push(child); artifacts.add(artifact) }
     }
   }
-  if (dir) walk(dir)
-  if (!files.length) return null
-  const tally = newTally()
-  for (const file of files) {
-    const one = tallyStream(readFileSync(file, 'utf-8'))
-    for (const key of Object.keys(tally)) tally[key] += one[key]
-  }
-  return tally
+  if (dir) walk(dir, null)
+  if (!setup.length && !streams.length) return null
+  // The setup ran first, so the message of a later rejection in the session wins.
+  const tally = addTallies([
+    ...setup.map((file) => tallySetupResult(readFileSync(file, 'utf-8'))),
+    ...streams.map((file) => tallyStream(readFileSync(file, 'utf-8'))),
+  ])
+  return { tally, artifacts: [...artifacts].filter(Boolean).sort() }
 }
 
 const OUTCOMES = { failure: 'failed', cancelled: 'was cancelled or timed out' }
 
-export function buildNote({ kind, jobResult, runUrl, tally, agentLogin, logsArtifact }) {
+// logs: what tallyLogs returned. logsArtifacts: the names of the artifacts the note looked for.
+export function buildNote({ kind, jobResult, runUrl, logs, agentLogin, logsArtifacts }) {
+  const tally = logs?.tally ?? null
   const outcome = OUTCOMES[jobResult] ?? `ended with the result \`${jobResult}\``
   const lines = []
   if (kind === 'review') {
@@ -53,17 +63,22 @@ export function buildNote({ kind, jobResult, runUrl, tally, agentLogin, logsArti
   lines.push('')
   const rateLimits = formatRateLimits(tally)
   if (!tally) {
-    lines.push(`No \`${logsArtifact}\` artifact was uploaded, so the HTTP 429 (rate limit) errors could not be counted.`)
+    const names = logsArtifacts.map((name) => `\`${name}\``).join(' or ')
+    lines.push(`No ${names} artifact was uploaded, so the HTTP 429 (rate limit) errors could not be counted.`)
   } else if (!rateLimits) {
     lines.push('The session logs show no HTTP 429 (rate limit) error.')
   } else {
     lines.push(rateLimits)
     if (tally.rejected) {
-      lines.push('', 'The model gateway rejected requests for lack of capacity, which can explain the failure: ' +
+      lines.push('', 'The model gateway refused requests with HTTP 429, which can explain the failure: ' +
         'retry later, the cause is likely not in this thread.')
+      if (tally.lastMessage) lines.push('', `The last answer of the gateway: \`${tally.lastMessage.replaceAll('`', "'")}\``)
     }
   }
-  if (tally) lines.push('', `The run's \`${logsArtifact}\` artifact has the detail.`)
+  if (logs) {
+    const names = logs.artifacts.map((name) => `\`${name}\``).join(' and ')
+    lines.push('', `The run's ${names} ${logs.artifacts.length === 1 ? 'artifact has' : 'artifacts have'} the detail.`)
+  }
   return lines.join('\n')
 }
 
@@ -85,16 +100,17 @@ async function withdrawReviewRequest({ github, core, owner, repo, number, review
   }
 }
 
-// env: KIND, REPOSITORY, NUMBER, JOB_RESULT, AGENT_LOGIN, REVIEWER_TEAM, LOGS_ARTIFACT, LOGS_DIR,
-// STATUS_MARKER and the GITHUB_* variables of the runner.
+// env: KIND, REPOSITORY, NUMBER, JOB_RESULT, AGENT_LOGIN, REVIEWER_TEAM, LOGS_ARTIFACT,
+// SETUP_LOGS_ARTIFACT, LOGS_DIR, STATUS_MARKER and the GITHUB_* variables of the runner.
 export async function postFailureNote({ github, core, env = process.env }) {
   const [owner, repo] = env.REPOSITORY.split('/')
   const number = Number(env.NUMBER)
   const runUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
-  const tally = tallyLogs(env.LOGS_DIR)
-  core.info(`HTTP 429 tally: ${tally ? JSON.stringify(tally) : 'no stream file'}`)
-  const note = buildNote({ kind: env.KIND, jobResult: env.JOB_RESULT, runUrl, tally,
-    agentLogin: env.AGENT_LOGIN, logsArtifact: env.LOGS_ARTIFACT })
+  const logs = tallyLogs(env.LOGS_DIR)
+  core.info(`HTTP 429 tally: ${logs ? JSON.stringify(logs) : 'no stream file and no setup result'}`)
+  const logsArtifacts = [env.LOGS_ARTIFACT, env.SETUP_LOGS_ARTIFACT].filter(Boolean)
+  const note = buildNote({ kind: env.KIND, jobResult: env.JOB_RESULT, runUrl, logs,
+    agentLogin: env.AGENT_LOGIN, logsArtifacts })
   const comments = await github.paginate(github.rest.issues.listComments,
     { owner, repo, issue_number: number, per_page: 100 })
 

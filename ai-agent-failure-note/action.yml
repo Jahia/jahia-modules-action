@@ -20,6 +20,10 @@ inputs:
   logs_artifact:
     description: The name of the GitHub artifact of the session logs. The note counts the 429 errors in its *.stream.jsonl files.
     required: true
+  setup_logs_artifact:
+    description: The name of the GitHub artifact of the logs of ai-agent-setup, which the job uploads when the setup fails. The note counts a 429 of its setup checks. Empty skips it.
+    required: false
+    default: ai-agent-setup-logs
   agent_login:
     description: GitHub username of the AI agent account.
     required: false
@@ -37,13 +41,22 @@ runs:
   using: composite
   steps:
     # Missing when the AI job died before its upload: the note then says the errors could not
-    # be counted.
+    # be counted. Each artifact lands in a folder of its name, which the note names.
     - name: Download the session logs
       continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ inputs.logs_artifact }}
-        path: ${{ runner.temp }}/ai-agent-failure-note/logs
+        path: ${{ runner.temp }}/ai-agent-failure-note/logs/${{ inputs.logs_artifact }}
+
+    # Present only when the setup failed, before the agent started and wrote a stream.
+    - name: Download the setup logs
+      if: inputs.setup_logs_artifact != ''
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.setup_logs_artifact }}
+        path: ${{ runner.temp }}/ai-agent-failure-note/logs/${{ inputs.setup_logs_artifact }}
 
     - name: Write the failure note
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -55,6 +68,7 @@ runs:
         AGENT_LOGIN: ${{ inputs.agent_login }}
         REVIEWER_TEAM: ${{ inputs.reviewer_team }}
         LOGS_ARTIFACT: ${{ inputs.logs_artifact }}
+        SETUP_LOGS_ARTIFACT: ${{ inputs.setup_logs_artifact }}
         LOGS_DIR: ${{ runner.temp }}/ai-agent-failure-note/logs
         STATUS_MARKER: ${{ inputs.status_marker }}
         ACTION_PATH: ${{ github.action_path }}
