@@ -25,20 +25,23 @@ if [ "${#MODELS[@]}" -eq 0 ]; then
   exit 1
 fi
 
-# mistral-vibe is a Python package, so it gets a virtualenv of its own: the runner's Python stays
-# untouched, and the pin is a pip version.
+# mistral-vibe is a Python package, installed as a uv tool: an environment of its own, with a
+# Python uv fetches when the runner's is too old, and no python3-venv, which runner images lack.
 WANTED_VERSION="${INPUT_VIBE_VERSION:-latest}"
 case "$WANTED_VERSION" in
   latest) SPEC="mistral-vibe" ;;
   *) SPEC="mistral-vibe==${WANTED_VERSION}" ;;
 esac
-echo "::group::Installing $SPEC"
-python3 -m venv "$HOME/.vibe-venv"
-"$HOME/.vibe-venv/bin/pip" install --quiet --upgrade pip
-"$HOME/.vibe-venv/bin/pip" install --quiet "$SPEC"
-echo "::endgroup::"
 mkdir -p "$HOME/.local/bin"
-ln -sf "$HOME/.vibe-venv/bin/vibe" "$HOME/.local/bin/vibe"
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v uv >/dev/null; then
+  echo "::group::Installing uv"
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
+  echo "::endgroup::"
+fi
+echo "::group::Installing $SPEC"
+UV_TOOL_BIN_DIR="$HOME/.local/bin" uv tool install --force --python 3.12 "$SPEC"
+echo "::endgroup::"
 echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
 MISTRAL_KEY="${INPUT_MISTRAL_API_KEY:-}"

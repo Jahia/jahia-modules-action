@@ -88,8 +88,10 @@ no secret mask.
 
 ## vibe
 
-`install.sh` installs the `mistral-vibe` package in a virtualenv of its own, `~/.vibe-venv`, so the
-runner's Python stays untouched and the pin is a pip version. Vibe reads its provider from the
+`install.sh` installs the `mistral-vibe` package as a [uv](https://docs.astral.sh/uv/) tool, and
+uv itself when the runner lacks it. The tool gets an environment of its own, with a Python 3.12
+that uv fetches when the runner has none, so the install needs neither root nor the
+`python3-venv` package that runner images lack. The pin is a pip version. Vibe reads its provider from the
 `config.toml` of its `VIBE_HOME`, not from the environment, so the same phase writes that file:
 
 - One provider: the OpenAI-compatible `/v1` route of the LiteLLM gateway, or api.mistral.ai with

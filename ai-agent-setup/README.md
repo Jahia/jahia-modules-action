@@ -84,7 +84,7 @@ steps of the job follow it with no input of their own: [`ai-agent-run`](../ai-ag
 the agent on that harness, and each dedicated duty checks it.
 
 With `harness: vibe` the job gets the `mistral-vibe` Python package (pinned by `vibe_version`)
-in a virtualenv of its own, and a **`VIBE_HOME` template**: a locked `config.toml` naming the
+installed as a uv tool, and a **`VIBE_HOME` template**: a locked `config.toml` naming the
 provider (the LiteLLM gateway's OpenAI-compatible `/v1` route with the same
 `anthropic_base_url` and `anthropic_auth_token` inputs, or api.mistral.ai with the opt-in
 `mistral_api_key`) and the `vibe_models` list (the `AI_VIBE_MODELS` organization variable in
