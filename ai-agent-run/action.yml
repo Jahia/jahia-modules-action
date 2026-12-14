@@ -11,14 +11,14 @@ inputs:
     required: false
     default: ''
   allowed_tools:
-    description: 'Harness "claude-code": the --allowedTools value, everything the agent may use, named explicitly. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Write(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches.'
+    description: 'Harness "claude-code": the --allowedTools value, everything the agent may use, named explicitly. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Write(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. Harness "vibe": translated into the tool policy of the run (see the README); a rule the translation cannot hold fails the step with an error naming it.'
     required: true
   disallowed_tools:
-    description: 'Harness "claude-code": the --disallowedTools value. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag.'
+    description: 'Harness "claude-code": the --disallowedTools value. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag. Harness "vibe": translated the same way.'
     required: false
     default: ''
   vibe_tool_permissions:
-    description: 'Harness "vibe": the tool policy of the run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist and denylist keys. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
+    description: 'Harness "vibe": the tool policy of the run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist and denylist keys. When set, it replaces the translation of allowed_tools and disallowed_tools, and a notice says so: use it for a rule that translation cannot hold. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
     required: false
     default: ''
   model:

@@ -83,16 +83,9 @@ jobs:
         with:
           prompt: "Write a haiku about scheduled CI agents to ${{ runner.temp }}/agent-run-test/haiku.md, then stop. Do nothing else."
           # runner.temp is absolute, so the single leading / renders the // of an absolute
-          # path rule; a second slash here renders /// and the rule never matches.
+          # path rule; a second slash here renders /// and the rule never matches. On vibe,
+          # run.sh translates this rule into the tool policy of the run's VIBE_HOME.
           allowed_tools: "Write(/${{ runner.temp }}/agent-run-test/**)"
-          # The Vibe twin of the allowed_tools rule above: its tool policy lives in the
-          # config.toml of the run's VIBE_HOME, and the ask policy refuses everything else.
-          vibe_tool_permissions: |
-            [tools.write_file]
-            permission = "ask"
-            allowlist = [
-                "${{ runner.temp }}/agent-run-test/*",
-            ]
           model: ${{ inputs.model }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/agent-run-test

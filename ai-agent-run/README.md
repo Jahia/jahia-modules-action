@@ -59,13 +59,41 @@ vibe --prompt-file "$LOG_DIR/agent.prompt.md" --output streaming \
   --output-dir "$LOG_DIR" --trust [--time-limit …] [--model …]
 ```
 
-Vibe takes no tool rule on the command line: `allowed_tools` and `disallowed_tools` are ignored
-(with a notice), and the tool policy of the run is the `vibe_tool_permissions` TOML fragment,
-appended to the `config.toml` of a fresh copy of the `VIBE_HOME` template `ai-agent-setup` wrote.
-A headless Vibe run keeps the `ask` policy, which refuses instead of asking, so an empty fragment
-leaves the agent its read-only defaults. The cortex skills load through the `skill_paths` that the
-prepare phase of `ai-agent-setup` wrote into the template, so the session sees the harness;
-`CLAUDE.md` and the cortex tools do not reach Vibe.
+Vibe takes no tool rule on the command line, so `run.sh` translates `allowed_tools` and
+`disallowed_tools` into a TOML fragment ([table below](#tool-rules-on-vibe)) and appends it to
+the `config.toml` of a fresh copy of the `VIBE_HOME` template `ai-agent-setup` wrote. A rule
+the translation cannot hold fails the step with an error naming it, rather than run with a
+weaker policy than the one asked for. `vibe_tool_permissions` replaces the translation outright
+when set: it is the fragment itself, for a policy the table cannot express. A headless Vibe run
+keeps the `ask` policy, which refuses instead of asking, so no rule at all leaves the agent its
+read-only defaults. The cortex skills load through the `skill_paths` that the prepare phase of
+`ai-agent-setup` wrote into the template, so the session sees the harness; `CLAUDE.md` and the
+cortex tools do not reach Vibe.
+
+## Tool rules on Vibe
+
+A workflow that runs on both harnesses writes its rules once, the Claude Code way;
+[`tool-policy.sh`](../ai-harnesses/vibe/tool-policy.sh) makes the Vibe policy of them. Reserve
+`vibe_tool_permissions` for what the table cannot hold.
+
+| Claude Code rule | Vibe |
+|---|---|
+| `Bash(git status:*)`, `Bash(npm test)` | `[tools.bash] allowlist_extra`: a command prefix, Vibe's read-only defaults kept |
+| `Bash` alone | `[tools.bash] permission = "always"` |
+| `Bash(git push:*)` denied | `[tools.bash] denylist` |
+| `Write(/out/**)`, `Edit(/src/*)` | `[tools.write_file]`, `[tools.edit]`: `permission = "ask"` with an `allowlist` |
+| `Write`, `Edit` alone | the same tables with `permission = "always"` |
+| `Write(/path)`, `Edit(/path)`, `Read(/path)` denied | the `denylist` of that tool |
+| `WebFetch`, `WebFetch(domain:example.com)` | `[tools.web_fetch]`: `permission = "always"`, or `allowed_domains` |
+| `WebFetch(domain:example.com)` denied | `denied_domains` |
+| `Task` | `[tools.task] permission = "always"` |
+| a tool denied alone (`Bash`, `Write`, `Read`, `Skill`, `WebFetch`, ...) | top-level `disabled_tools` |
+| `Read`, `Read(/outside/**)`, `Glob`, `Grep`, `Skill`, `WebSearch`, `TodoWrite`, `AskUserQuestion` | nothing: Vibe never asks about them |
+| anything else | the step fails, and the error names the rule: a `Bash` rule whose `*` is not at the end (`Bash(git -C * * status)`), a specifier on a tool Vibe takes none of, a tool with no Vibe counterpart |
+
+A Vibe glob's `*` crosses `/`, where Claude Code's does not, so `Write(/out/**)` and
+`Write(/out/*)` cover the same files on Vibe. When `vibe_tool_permissions` is set together with
+the two inputs, the inputs are left out and a notice on the job log says so.
 
 ## Timeout
 
@@ -89,9 +117,9 @@ nothing here.
 |---|---|---|---|
 | `prompt` | one of the two | `''` | The request given to the agent |
 | `prompt_file` | one of the two | `''` | Path of a file holding the request (absolute, or relative to the workspace); spares the YAML quoting of a long prompt |
-| `allowed_tools` | yes | — | Claude Code: the `--allowedTools` value, everything the agent may use, named explicitly |
-| `disallowed_tools` | no | `''` | Claude Code: the `--disallowedTools` value; a deny rule beats an allow rule, a cloned repository's own settings included |
-| `vibe_tool_permissions` | no | `''` | Vibe: the tool policy of the run, a TOML fragment (`[tools.bash]`, `[tools.write_file]`, `[tools.edit]` tables) appended to the run's `config.toml` |
+| `allowed_tools` | yes | — | Claude Code: the `--allowedTools` value, everything the agent may use, named explicitly. Vibe: translated into the tool policy of the run ([Tool rules on Vibe](#tool-rules-on-vibe)) |
+| `disallowed_tools` | no | `''` | Claude Code: the `--disallowedTools` value; a deny rule beats an allow rule, a cloned repository's own settings included. Vibe: translated the same way |
+| `vibe_tool_permissions` | no | `''` | Vibe: the tool policy of the run, a TOML fragment (`[tools.bash]`, `[tools.write_file]`, `[tools.edit]` tables) appended to the run's `config.toml` in place of the translation of the two inputs above; for a rule the translation cannot hold |
 | `model` | yes | — | `--model` value. Claude Code: a gateway alias (`opus`, `sonnet`, `haiku`) or a verbatim model name; empty passes no `--model`, leaving the CLI default, which moves with `claude_code_version`. Vibe: a model `ai-agent-setup`'s `vibe_models` declared; empty runs the first of that list |
 | `cortex_path` | yes | — | Absolute path of the cortex checkout, from `ai-agent-setup`'s `cortex_path` output |
 | `log_dir` | yes | — | Directory for `agent.prompt.md`, `agent.stream.jsonl`, `agent.stderr.log` (created, passed as `--add-dir`) — upload it as an artifact |

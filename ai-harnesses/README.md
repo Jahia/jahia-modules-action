@@ -104,9 +104,13 @@ that uv fetches when the runner has none, so the install needs neither root nor 
 
 Vibe writes its state back into the `config.toml` it runs with: a model change is saved, and it
 edits tool lists. The file is therefore a **template**, exported as `VIBE_HOME_TEMPLATE`, and
-`run.sh` and `smoke.sh` each copy it to a fresh directory. `run.sh` appends the
-`vibe_tool_permissions` fragment to its copy, and passes `--time-limit` one minute below the
-budget, so Vibe closes the session itself before the action stops it.
+`run.sh` and `smoke.sh` each copy it to a fresh directory. `run.sh` appends the tool policy of the
+run to its copy: the `vibe_tool_permissions` fragment when given, else what
+[`tool-policy.sh`](vibe/tool-policy.sh) makes of the Claude Code rules `allowed_tools` and
+`disallowed_tools` (a helper the phase calls, not a phase; the
+[README of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) holds the table). It
+then passes `--time-limit` one minute below the budget, so Vibe closes the session itself before
+the action stops it.
 
 Claude Code loads the `.claude/skills/` of the cortex checkout by itself; Vibe reads skills from
 the `skill_paths` of its `config.toml` and from no project directory of that layout. `prepare.sh`

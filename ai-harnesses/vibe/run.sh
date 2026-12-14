@@ -11,16 +11,26 @@ if [ -z "${VIBE_HOME_TEMPLATE:-}" ] || [ ! -f "$VIBE_HOME_TEMPLATE/config.toml" 
   job_log "::error::No VIBE_HOME template in the job environment — run ai-agent-setup with harness 'vibe' before this action"
   exit 1
 fi
-if [ -n "${INPUT_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_DISALLOWED_TOOLS:-}" ]; then
-  job_log "::notice title=Claude Code tool rules ignored::a Vibe run takes its tool policy from vibe_tool_permissions; allowed_tools and disallowed_tools are ignored"
-fi
 
 # A fresh VIBE_HOME per run: Vibe writes its state back into config.toml, so a shared home would
 # leak one run's model or tool lists into the next. The tool policy of the run goes at its end.
 RUN_HOME=$(mktemp -d "$RUNNER_TEMP/vibe-home-run.XXXXXX")
 cp -R "$VIBE_HOME_TEMPLATE/." "$RUN_HOME/"
+# The tool policy: the vibe_tool_permissions fragment alone when given, since both it and the
+# translation would declare the same tables twice; else the translation of the Claude Code rules.
 if [ -n "${INPUT_VIBE_TOOL_PERMISSIONS:-}" ]; then
+  if [ -n "${INPUT_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_DISALLOWED_TOOLS:-}" ]; then
+    job_log "::notice title=Claude Code tool rules left out::vibe_tool_permissions is set and is the whole tool policy of the run, so allowed_tools and disallowed_tools are ignored"
+  fi
   printf '\n%s\n' "$INPUT_VIBE_TOOL_PERMISSIONS" >> "$RUN_HOME/config.toml"
+elif [ -n "${INPUT_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_DISALLOWED_TOOLS:-}" ]; then
+  # The translator prints nothing on stdout and its reason on stderr when it refuses a rule.
+  if ! TOOL_POLICY=$(bash "$(dirname "${BASH_SOURCE[0]}")/tool-policy.sh" 2>&1); then
+    printf '%s\n' "$TOOL_POLICY" >&2
+    job_log "::error title=Unsupported tool rule::$TOOL_POLICY"
+    exit 1
+  fi
+  [ -z "$TOOL_POLICY" ] || printf '\n%s\n' "$TOOL_POLICY" >> "$RUN_HOME/config.toml"
 fi
 export VIBE_HOME="$RUN_HOME"
 
