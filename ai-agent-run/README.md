@@ -63,8 +63,9 @@ Vibe takes no tool rule on the command line: `allowed_tools` and `disallowed_too
 (with a notice), and the tool policy of the run is the `vibe_tool_permissions` TOML fragment,
 appended to the `config.toml` of a fresh copy of the `VIBE_HOME` template `ai-agent-setup` wrote.
 A headless Vibe run keeps the `ask` policy, which refuses instead of asking, so an empty fragment
-leaves the agent its read-only defaults. The cortex checkout is only its working directory: no
-cortex skill loads outside Claude Code.
+leaves the agent its read-only defaults. The cortex skills load through the `skill_paths` that the
+prepare phase of `ai-agent-setup` wrote into the template, so the session sees the harness;
+`CLAUDE.md` and the cortex tools do not reach Vibe.
 
 ## Timeout
 

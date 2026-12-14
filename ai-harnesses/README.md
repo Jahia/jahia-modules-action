@@ -9,7 +9,7 @@ touches that directory alone.
 | Directory | CLI |
 |---|---|
 | [`claude-code/`](claude-code) | [Claude Code](https://code.claude.com), started from the cortex checkout so the cortex harness loads |
-| [`vibe/`](vibe) | [Mistral Vibe](https://mistral.ai), with the cortex checkout as its working directory only |
+| [`vibe/`](vibe) | [Mistral Vibe](https://mistral.ai), loading the cortex skills through the `skill_paths` of its config |
 
 These are not actions: a consumer calls `ai-agent-setup` and `ai-agent-run`, never a script here.
 The actions reach this directory as `$GITHUB_ACTION_PATH/../ai-harnesses`, a path inside the same
@@ -106,8 +106,16 @@ Vibe writes its state back into the `config.toml` it runs with: a model change i
 edits tool lists. The file is therefore a **template**, exported as `VIBE_HOME_TEMPLATE`, and
 `run.sh` and `smoke.sh` each copy it to a fresh directory. `run.sh` appends the
 `vibe_tool_permissions` fragment to its copy, and passes `--time-limit` one minute below the
-budget, so Vibe closes the session itself before the action stops it. No `prepare.sh` and no
-`after-run.sh`: Vibe loads nothing from the cortex checkout.
+budget, so Vibe closes the session itself before the action stops it.
+
+Claude Code loads the `.claude/skills/` of the cortex checkout by itself; Vibe reads skills from
+the `skill_paths` of its `config.toml` and from no project directory of that layout. `prepare.sh`
+therefore writes that key at the top of the template, with the absolute path of the checkout, so
+every copy of the template loads the cortex skills: the run's, and the smoke test's, which starts
+outside the checkout. `smoke.sh` then proves it the way the Claude Code one does: after the hello
+world, a session must return the `cortex-selftest` token. No `after-run.sh`: there is no secret
+mask to check for. The instructions of the checkout (`CLAUDE.md`) and its tools (`mise`) do not
+reach Vibe yet.
 
 ## Adding a harness
 

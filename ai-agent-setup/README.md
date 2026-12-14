@@ -88,9 +88,12 @@ installed as a uv tool, and a **`VIBE_HOME` template**: a locked `config.toml` n
 provider (the LiteLLM gateway's OpenAI-compatible `/v1` route with the same
 `anthropic_base_url` and `anthropic_auth_token` inputs, or api.mistral.ai with the opt-in
 `mistral_api_key`) and the `vibe_models` list (the `AI_VIBE_MODELS` organization variable in
-the reusable workflows). The gateway check and a hello-world smoke test run; the cortex-specific
-steps of the default harness (telemetry, mise, secret mask, cortex-awareness check) do not,
-because Vibe loads no cortex harness and the checkout is only the agent's working directory.
+the reusable workflows). Vibe reads no `.claude/skills/` from its working directory, so once the
+cortex checkout is cloned its prepare phase writes the absolute path of that folder into the
+template as `skill_paths`: a Vibe session then sees the cortex skills. The gateway check, the
+hello-world smoke test and the cortex-awareness check run; the cortex-specific steps of the
+default harness (telemetry, mise, secret mask) do not, and neither `CLAUDE.md` nor the cortex
+tools reach Vibe.
 The [README of `ai-harnesses/`](../ai-harnesses/README.md#vibe) states the choices of that
 template.
 
