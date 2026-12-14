@@ -45,7 +45,7 @@ if expected:
     if result.get('is_error') or expected not in answer:
         print('::error::The agent does not see the cortex harness (expected the cortex-selftest token). Answer: ' + answer[:200])
         sys.exit(1)
-    print('Cortex harness OK — cortex-selftest token returned')
+    print('Cortex harness OK — cortex-selftest token returned. Answer: ' + answer[:200])
 else:
     models = ', '.join(result.get('modelUsage', {}).keys()) or 'unknown'
     print(f"Hello-world OK — model(s): {models}, duration: {result.get('duration_ms')}ms, response: {answer[:80]!r}")

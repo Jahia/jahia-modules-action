@@ -45,7 +45,7 @@ ANSWER=$(VIBE_HOME="$CHECK_DIR/home" timeout 300 \
 }
 printf '%s\n' "$ANSWER" > "$LOG_DIR/cortex-check.answer.txt"
 case "$ANSWER" in
-  *CORTEX-SELFTEST-OK-7fK2aQ9x*) echo "Cortex harness OK — cortex-selftest token returned" ;;
+  *CORTEX-SELFTEST-OK-7fK2aQ9x*) echo "Cortex harness OK — cortex-selftest token returned. Answer: $(printf '%s' "$ANSWER" | head -c 200)" ;;
   *)
     echo "::error::The agent does not see the cortex harness (expected the cortex-selftest token). Answer: $(printf '%s' "$ANSWER" | head -c 200)"
     exit 1 ;;
