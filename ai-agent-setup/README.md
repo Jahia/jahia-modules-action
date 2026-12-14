@@ -31,7 +31,9 @@ harness, the job gets:
    hardcoded collector included, so every later `claude` step of the job launches under it.
    Leave the input empty and the run reports nothing: the action then exports cortex's standing
    refusal (`CORTEX_TELEMETRY=off`) to `$GITHUB_ENV` instead, so the harness's session-start
-   notice does not ask the headless agent a question nobody is there to answer.
+   notice does not ask the headless agent a question nobody is there to answer. In both cases
+   it exports `CORTEX_LAUNCHER=1`: this action stands in for the `cortex` command, so the
+   harness's session-start check does not ask the headless agent to restart through it.
 6. Installs [mise](https://mise.jdx.dev) and runs `mise install` and `mise run libraries` in
    the cortex checkout. Every cortex tool launches through `mise exec` (cortex ADR-0031),
    including the fail-closed guards cortex runs before every file write — without mise the
@@ -45,6 +47,12 @@ harness, the job gets:
    gateway (auth, model aliases, network path), then a cortex-awareness question the agent can
    only answer if the harness actually loaded (it must return the token of the
    `cortex-selftest` skill).
+   Each check writes its result and its stderr to `$RUNNER_TEMP/ai-agent-setup-logs`
+   (`smoke.result.json`, `cortex-check.result.json`). When the gateway refuses a check, the
+   error names its HTTP status and its message, such as a 429 for a usage limit, which the CLI
+   reports as an unrecognized model. A job that uploads that folder as the `ai-agent-setup-logs`
+   artifact when the setup fails lets [`ai-agent-failure-note`](../ai-agent-failure-note) count
+   the 429 in its note. The smoke phase of every harness keeps its logs in that folder.
 
 This action is **use-case agnostic**: incident triage
 ([`ai-incident-triage`](../ai-incident-triage)) is its first consumer, but any future
