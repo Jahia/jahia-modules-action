@@ -195,8 +195,6 @@ runs:
         # This step stands in for the cortex launcher, so the harness's session-start check that a
         # session started through the cortex command must not ask a headless prompt to restart.
         echo "CORTEX_LAUNCHER=1" >> "$GITHUB_ENV"
-        # The cortex command also names the harness that runs its tools (cortex ADR-0032).
-        echo "CORTEX_HARNESS=claude-code" >> "$GITHUB_ENV"
         # cortex's .env holds credentials only (cortex ADR-0012): any other key there is a leftover
         # its session-start migration wakes the agent to move, which hijacks a headless prompt. The
         # status line, which is also the reporting switch (cortex ADR-0022), is on by default.
