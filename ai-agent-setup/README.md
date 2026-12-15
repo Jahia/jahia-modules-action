@@ -28,7 +28,11 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
    refusal (`CORTEX_TELEMETRY=off`) to `$GITHUB_ENV` instead, so the harness's session-start
    notice does not ask the headless agent a question nobody is there to answer. In both cases
    it exports `CORTEX_LAUNCHER=1`: this action stands in for the `cortex` command, so the
-   harness's session-start check does not ask the headless agent to restart through it.
+   harness's session-start check does not ask the headless agent to restart through it. Like
+   that command, it also exports `CORTEX_HARNESS=claude-code`. A cortex tool that a step runs
+   outside a session, such as `jahia-ai-triage decide` in
+   [`ai-issue-agent/triage-dispatch`](../ai-issue-agent/README.md), reads the harness from this
+   variable (cortex ADR-0032).
 6. Installs [mise](https://mise.jdx.dev) and runs `mise install` and `mise run libraries` in
    the cortex checkout. Every cortex tool launches through `mise exec` (cortex ADR-0031),
    including the fail-closed guards cortex runs before every file write — without mise the

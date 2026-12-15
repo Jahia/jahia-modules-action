@@ -212,7 +212,8 @@ The `triage` job runs on the warm `ai-triage` runner, with the two model round t
 
 1. reads the thread and the mention from the event of the workflow, and writes the context file;
 2. runs `tools/jahia-ai-triage/bin/jahia-ai-triage decide` of the cortex checkout, under the hard
-   budget of the tool and a wall clock of 30 seconds more;
+   budget of the tool and a wall clock of 30 seconds more. The tool reads its harness from
+   `CORTEX_HARNESS`, which `ai-agent-setup` exports earlier in the job;
 3. turns the decision into the payload and the prompt of
    [a dispatched session](#dispatched-sessions): the persona as a hint, the brief, and the
    request verbatim;
