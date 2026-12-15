@@ -59,6 +59,34 @@ describe('runDecide', () => {
     }
   })
 
+  describe('the harness of the tool', () => {
+    // The reason of the printed decision carries the CORTEX_HARNESS that the tool saw.
+    const harnessSeen = async (env: NodeJS.ProcessEnv): Promise<string> => {
+      const { command, directory } = program(
+        `printf '%s' "$(printf '%s' '${JSON.stringify(DECISION)}' | sed "s|Short.|harness=$CORTEX_HARNESS|")"`,
+      )
+      const result = await runDecide({ command, args: [], cwd: directory, timeoutMs: 5000, env })
+      if (!result.ok) throw new Error(result.reason)
+      return result.decision.reason
+    }
+
+    it('names claude-code when the environment names no harness', async () => {
+      expect(await harnessSeen({ PATH: process.env.PATH })).toBe('harness=claude-code')
+    })
+
+    it('names claude-code when the environment names an empty harness', async () => {
+      expect(await harnessSeen({ PATH: process.env.PATH, CORTEX_HARNESS: '' })).toBe(
+        'harness=claude-code',
+      )
+    })
+
+    it('keeps the harness that the environment names', async () => {
+      expect(await harnessSeen({ PATH: process.env.PATH, CORTEX_HARNESS: 'other' })).toBe(
+        'harness=other',
+      )
+    })
+  })
+
   it('reports an exit status other than zero, with the last line of stderr', async () => {
     const { command, directory } = program("echo 'first' >&2; echo 'refused: not JSON' >&2; exit 2")
     const result = await runDecide({ command, args: [], cwd: directory, timeoutMs: 5000 })
