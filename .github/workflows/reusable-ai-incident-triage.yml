@@ -147,7 +147,7 @@ jobs:
     steps:
       - name: Select eligible incident issues
         id: select
-        uses: jahia/jahia-modules-action/ai-incident-triage/select-issues@v2
+        uses: ./ai-incident-triage/select-issues
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           search_scope: ${{ inputs.search_scope }}
@@ -177,7 +177,7 @@ jobs:
       contents: read
     steps:
       - name: Open the mTLS tunnel to internal Jahia services
-        uses: jahia/jahia-modules-action/mtls-tunnel@v2
+        uses: ./mtls-tunnel
         with:
           hosts: ${{ inputs.tunnel_hosts || 'litellm-prod.int.jahia.com qa.jahia.com' }}
           ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
@@ -190,7 +190,7 @@ jobs:
 
       - name: Set up the agent harness and the cortex checkout
         id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
+        uses: ./ai-agent-setup
         with:
           harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ inputs.claude_code_version || 'stable' }}
@@ -205,7 +205,7 @@ jobs:
 
       - name: Triage the incident issues
         id: triage
-        uses: jahia/jahia-modules-action/ai-incident-triage@v2
+        uses: ./ai-incident-triage
         with:
           issues: ${{ needs.select-issues.outputs.issues }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
