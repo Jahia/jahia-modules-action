@@ -87,8 +87,8 @@ With `harness: vibe` the job gets the `mistral-vibe` Python package (pinned by `
 installed as a uv tool, and a **`VIBE_HOME` template**: a locked `config.toml` naming the
 provider (the LiteLLM gateway's OpenAI-compatible `/v1` route with the same
 `anthropic_base_url` and `anthropic_auth_token` inputs, or api.mistral.ai with the opt-in
-`mistral_api_key`) and the `vibe_models` list (the `AI_VIBE_MODELS` organization variable in
-the reusable workflows). Vibe reads no `.claude/skills/` from its working directory, so once the
+`mistral_api_key`) and the model list the tier table resolves (the `AI_AGENT_MODELS`
+organization variable in the reusable workflows). Vibe reads no `.claude/skills/` from its working directory, so once the
 cortex checkout is cloned its prepare phase writes the absolute path of that folder into the
 template as `skill_paths`: a Vibe session then sees the cortex skills. The gateway check, the
 hello-world smoke test and the cortex-awareness check run; the cortex-specific steps of the
@@ -122,21 +122,19 @@ reusable workflow.
 | `harness` | no | `claude-code` | A directory of [`ai-harnesses/`](../ai-harnesses/README.md): `claude-code` or `vibe` — see [Choosing the harness](#choosing-the-harness) |
 | `claude_code_version` | no | `stable` | Claude Code version to install (a specific version like `2.1.89`, or `stable` / `latest`) |
 | `vibe_version` | no | `latest` | Version of the `mistral-vibe` package to install with `harness: vibe` (a pip version like `3.1.4`, or `latest`) |
-| `vibe_models` | no | `''` | Comma-separated model names a Vibe agent may run on; the first is the default of a run that names none. Required with `harness: vibe` — the reusable workflows pass `vars.AI_VIBE_MODELS` |
+| `models_config` | no | `''` | The model policy of both harnesses, as one JSON object: a key per harness, each mapping the tiers `simple`, `medium` and `complex` to model names. The reusable workflows pass `inputs.models_config \|\| vars.AI_AGENT_MODELS`. Required with `harness: vibe`, which runs on a named model; with `harness: claude-code` empty leaves the installed CLI's own model aliases unset |
+| `complexity` | no | `medium` | The tier of the work this job runs: `simple`, `medium` or `complex`. The step "Resolve the models" maps it through `models_config` to the job's `AGENT_MODEL`, and the tiers of the `claude-code` section fill its three model aliases, so the CLI's internal routing follows the same policy |
 | `mistral_api_key` | no | `''` | Opt-in, `harness: vibe` only. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way `claude_code_oauth_token` short-circuits the gateway for Claude Code |
 | `claude_code_oauth_token` | no | `''` | Opt-in. A Claude subscription OAuth token from `claude setup-token`. When set, Claude Code talks to Anthropic with it and the two gateway inputs below are ignored. Every reusable workflow passes `secrets.CLAUDE_CODE_OAUTH_TOKEN`, so a repository opts in by holding that secret — see [Using a subscription token instead of the gateway](#using-a-subscription-token-instead-of-the-gateway) |
 | `anthropic_base_url` | yes\* | — | Base URL of the Anthropic-compatible gateway (LiteLLM) |
 | `anthropic_auth_token` | yes\* | — | Auth token for the gateway. Each duty passes **its own** key — see [Gateway keys are per duty](#gateway-keys-are-per-duty) |
-| `default_opus_model` | no | `''` | Model served by the gateway for the "opus" alias |
-| `default_sonnet_model` | no | `''` | Model served by the gateway for the "sonnet" alias |
-| `default_haiku_model` | no | `''` | Model served by the gateway for the "haiku" alias |
 | `cortex_repository` | no | `Jahia/cortex` | Repository holding the cortex agentic harness |
 | `cortex_ref` | no | `main` | Git ref of cortex to check out |
 | `cortex_path` | no | `cortex` | Path (relative to the workspace) to clone cortex into |
 | `cortex_telemetry_token` | no | `''` | Credential cortex sends with its own usage telemetry, written to the checkout's `.env`. Empty means the run reports nothing. The reusable workflows in this repository pass `secrets.CORTEX_TELEMETRY_TOKEN` |
 | `github_token` | yes | — | Token able to clone the cortex repository |
 | `reuse_installed_claude_code` | no | `false` | When `true` and a `claude` binary is on the runner, skip the download if it matches `claude_code_version`. A pinned version must equal the installed one, while `stable` and `latest` accept whatever is installed. For a runner image that bakes the CLI. |
-| `skip_smoke_tests` | no | `false` | When `true`, skip the smoke tests of the harness, such as the two live checks of step 8. Each is a model round trip that takes seconds to minutes on a slow gateway. Use it only when the next step of the job is itself a model call that would fail the same way. |
+| `skip_smoke_tests` | no | `false` | When `true`, skip the smoke tests of the harness, such as the two live checks of the smoke-test step. Each is a model round trip that takes seconds to minutes on a slow gateway. Use it only when the next step of the job is itself a model call that would fail the same way. |
 
 ## Outputs
 
@@ -247,9 +245,8 @@ mod masks neither. Claude Code writes no request header and no environment varia
         with:
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_<DUTY> }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          models_config: ${{ vars.AI_AGENT_MODELS }}
+          complexity: complex
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.GH_ISSUES_PRS_CHORES }}
 

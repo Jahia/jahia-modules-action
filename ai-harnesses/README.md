@@ -54,6 +54,12 @@ Every input of the action reaches the phase as `INPUT_<NAME>`, upper case, such 
 of one harness costs another nothing. A new input of a harness is declared on the action, and
 added to the `env` of the step that runs the phase.
 
+An install phase also reads the model policy that the "Resolve the models" step of
+`ai-agent-setup` exported to the job environment: `AGENT_MODEL` (the model of the job's
+complexity tier), the `ALIAS_HAIKU_MODEL`/`ALIAS_SONNET_MODEL`/`ALIAS_OPUS_MODEL` trio
+(Claude Code's three aliases, one per tier) and `VIBE_ALLOWED_MODELS` (the unique models of
+the tier table). No phase names a model of its own; the policy reaches it resolved.
+
 `run.sh` and `after-run.sh` also get:
 
 | Variable | Value |
@@ -96,8 +102,10 @@ that uv fetches when the runner has none, so the install needs neither root nor 
 
 - One provider: the OpenAI-compatible `/v1` route of the LiteLLM gateway, or api.mistral.ai with
   the opt-in `mistral_api_key`.
-- One `[[models]]` block for each name of `vibe_models`, because Vibe runs only a model its
-  `config.toml` declares. The first name is `active_model`, the default of a run that names none.
+- One `[[models]]` block for each name of the model list `ai-agent-setup`'s "Resolve the
+  models" step exported as `VIBE_ALLOWED_MODELS` (the unique models of the tier table), because
+  Vibe runs only a model its `config.toml` declares. `active_model` is the model of the job's
+  complexity tier, `AGENT_MODEL`, and the first of the list when the job named no tier.
 - Telemetry, update checks, connectors, MCP and notifications off, and no automatic approval, so
   a CI agent calls the model and nothing else. These keys follow the locked worker template of an
   internal Jahia Vibe fleet.

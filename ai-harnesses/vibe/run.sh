@@ -42,7 +42,7 @@ if [ -n "${BUDGET_MINUTES:-}" ]; then
   if [ "$LIMIT" -lt 30 ]; then LIMIT=30; fi
   ARGS+=(--time-limit "$LIMIT")
 fi
-# --model rather than active_model: scoped to this invocation; the template's first model answers
-# when the duty names none.
+# --model rather than active_model: scoped to this invocation; the template's active model, the
+# one of the job's complexity tier, answers when the caller names none.
 [ -n "${AGENT_MODEL:-}" ] && ARGS+=(--model "$AGENT_MODEL")
 exec vibe "${ARGS[@]}"

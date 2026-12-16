@@ -12,9 +12,9 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup)'
     required: true
   model:
-    description: 'Model the agent runs on, passed to the Claude Code CLI as --model: either an alias the gateway maps (`opus`, `sonnet`, `haiku` — see ai-agent-setup''s `default_*_model` inputs) or a model name it serves verbatim. Empty means no --model at all, leaving whatever the installed CLI defaults to — and that default moves with `claude_code_version`, which is why this duty pins it here instead. Reviewing is the reasoning-heaviest of the AI duties, so it runs on opus.'
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. Reviewing is the reasoning-heaviest of the AI duties: the reusable workflow declares it complex.'
     required: false
-    default: 'opus'
+    default: ''
   marker:
     description: 'Hidden marker string the agent must put in every review body'
     required: false
@@ -76,7 +76,7 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         CORTEX_PATH: ${{ inputs.cortex_path }}
         PREFETCH_CHECKOUT: ${{ inputs.prefetch_checkout }}
-        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         # build-prompt.py renders these into the system prompt: the agent is told what it
         # may run instead of discovering it one denial at a time.
         ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
@@ -246,7 +246,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github_token }}
         CLAUDE_DEBUG: ${{ inputs.debug }}
-        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         PR_KEY: ${{ steps.prep.outputs.pr_key }}

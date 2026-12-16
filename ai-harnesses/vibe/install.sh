@@ -5,14 +5,16 @@ set -eo pipefail
 
 # The model names land inside quoted TOML strings: refuse anything that could not be a model name
 # before it can break the file. Spaces around the commas are dropped.
-VIBE_MODELS="${INPUT_VIBE_MODELS:-}"
+# VIBE_ALLOWED_MODELS comes from ai-agent-setup's Resolve step: the unique models of the tier
+# table; AGENT_MODEL is the tier of this job, when the caller named one.
+VIBE_MODELS="${VIBE_ALLOWED_MODELS:-}"
 MODELS_COMPACT=${VIBE_MODELS// /}
 case "$MODELS_COMPACT" in
   "")
-    echo "::error title=No Vibe models::harness 'vibe' needs vibe_models: comma-separated model names the gateway serves on its OpenAI-compatible route (the AI_VIBE_MODELS organization variable in the reusable workflows), or Mistral model names with mistral_api_key."
+    echo "::error title=No Vibe models::harness 'vibe' runs on a named model: give ai-agent-setup a models_config whose 'vibe' section names the tiers (the AI_AGENT_MODELS organization variable in the reusable workflows)"
     exit 1 ;;
   *[!A-Za-z0-9.,_:/-]*)
-    echo "::error::vibe_models '$VIBE_MODELS' holds a character no model name uses"
+    echo "::error::the vibe model list '$VIBE_MODELS' holds a character no model name uses"
     exit 1 ;;
 esac
 IFS=',' read -r -a SPLIT <<< "$MODELS_COMPACT"
@@ -21,9 +23,11 @@ for M in "${SPLIT[@]}"; do
   if [ -n "$M" ]; then MODELS+=("$M"); fi
 done
 if [ "${#MODELS[@]}" -eq 0 ]; then
-  echo "::error::vibe_models '$VIBE_MODELS' names no model"
+  echo "::error::the vibe model list '$VIBE_MODELS' names no model"
   exit 1
 fi
+# The model of the job's complexity tier, when the tier resolves to one; else the first of the list.
+ACTIVE_MODEL="${AGENT_MODEL:-${MODELS[0]}}"
 
 # mistral-vibe is a Python package, installed as a uv tool: an environment of its own, with a
 # Python uv fetches when the runner's is too old, and no python3-venv, which runner images lack.
@@ -80,7 +84,7 @@ mkdir -p "$TEMPLATE_DIR"
 {
   echo '# Written by the vibe harness of jahia-modules-action. A run copies this directory to a'
   echo '# fresh VIBE_HOME, because Vibe writes its state back into config.toml.'
-  echo "active_model = \"${MODELS[0]}\""
+  echo "active_model = \"$ACTIVE_MODEL\""
   echo 'allowed_models = ['
   for M in "${MODELS[@]}"; do echo "    \"$M\","; done
   echo ']'

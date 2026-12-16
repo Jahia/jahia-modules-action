@@ -20,19 +20,7 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup)'
     required: true
   model:
-    description: 'Model the agent runs on, passed to the Claude Code CLI as --model: an alias the gateway maps (`opus`, `sonnet`, `haiku`) or a model name it serves verbatim. Empty leaves the installed CLI''s own default.'
-    required: false
-    default: 'opus'
-  agent_login:
-    description: 'GitHub username of the AI agent account (rendered into the prompt; the issue-agent tool defaults to it too)'
-    required: false
-    default: 'jahia-ai'
-  git_user_email:
-    description: 'Email of the author and the committer of each commit the session makes, whose name is agent_login. GitHub marks a signed commit verified only when this email is a verified email of the account that holds the key. The email must also be a user ID of the key, and jahia-ai@jahia.com is both.'
-    required: false
-    default: 'jahia-ai@jahia.com'
-  gpg_key:
-    description: 'Armored GPG private key of the agent account, encoded in base64: the AI_AGENT_GPG_KEY organization secret. Empty leaves the commits of the session unsigned, and a branch with required_signatures then refuses to merge them.'
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. An issue agent reasons over an open-ended brief: the caller names its tier.'
     required: false
     default: ''
   gpg_key_id:
@@ -93,7 +81,7 @@ runs:
       id: prep
       shell: bash
       env:
-        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         JAHIA_ARTIFACTS_URL: ${{ inputs.jahia_artifacts_url }}
         JAHIA_ARTIFACTS_EXPIRY: ${{ inputs.jahia_artifacts_expiry }}
         GH_TOKEN: ${{ inputs.github_token }}
@@ -318,7 +306,7 @@ runs:
         ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
         DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}
         CLAUDE_DEBUG: ${{ inputs.debug }}
-        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         ISSUE_KEY: ${{ steps.context.outputs.issue_key }}

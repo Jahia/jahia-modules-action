@@ -26,26 +26,18 @@ inputs:
     description: 'Harness "vibe": version of the mistral-vibe package to install (a pip version like 3.1.4, or "latest")'
     required: false
     default: 'latest'
-  vibe_models:
-    description: 'Harness "vibe", required there: comma-separated model names a Vibe agent may run on, names the gateway serves on its OpenAI-compatible route (or Mistral model names with mistral_api_key). Vibe runs only a model its config.toml declares, so this list is the whole choice ai-agent-run''s model input picks from; the first name is the default of a run that names none.'
-    required: false
-    default: ''
   mistral_api_key:
     description: 'Harness "vibe", opt-in. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way claude_code_oauth_token short-circuits the gateway for Claude Code. Leave it empty to use the gateway.'
     required: false
     default: ''
-  default_opus_model:
-    description: 'Harness "claude-code": model served by the gateway for the "opus" alias'
+  models_config:
+    description: 'The model policy of both harnesses, as one JSON object: a key per harness, each mapping the complexity tiers simple, medium and complex to model names. A workflow resolves it as `inputs.models_config || vars.AI_AGENT_MODELS || ''''`, because a composite action cannot read the vars context itself. Example: {"claude-code": {"simple": "model-a", "medium": "model-a", "complex": "model-b"}, "vibe": {"simple": "model-a", "medium": "model-b", "complex": "model-b"}}. Required for harness "vibe" (it runs on a named model); for harness "claude-code" empty leaves the installed CLI''s own model aliases unset, so its default model answers.'
     required: false
     default: ''
-  default_sonnet_model:
-    description: 'Harness "claude-code": model served by the gateway for the "sonnet" alias'
+  complexity:
+    description: 'The tier of the work this job runs: simple, medium or complex. The tier names the table of models_config and becomes the AGENT_MODEL environment variable of the job, which ai-agent-run and the duties pass to the CLI as --model. The tier names stay stable while the model names of the variable evolve; ai-agent-run''s model input still pins one model verbatim and wins over the tier.'
     required: false
-    default: ''
-  default_haiku_model:
-    description: 'Harness "claude-code": model served by the gateway for the "haiku" alias'
-    required: false
-    default: ''
+    default: 'medium'
   cortex_repository:
     description: 'Repository holding the cortex agentic harness'
     required: false
@@ -105,6 +97,59 @@ runs:
         echo "dir=$DIR" >> "$GITHUB_OUTPUT"
         echo "AGENT_HARNESS=$HARNESS" >> "$GITHUB_ENV"
 
+    # One place reads the model policy: the tiers of the JSON become the job environment, so every
+    # later step — the install phase, the duties, ai-agent-run — names no model of its own.
+    - name: Resolve the models
+      shell: bash
+      env:
+        MODELS_CONFIG: ${{ inputs.models_config }}
+        HARNESS: ${{ inputs.harness }}
+        COMPLEXITY: ${{ inputs.complexity }}
+      run: |
+        RESOLVED=$(python3 - "$MODELS_CONFIG" "$HARNESS" "$COMPLEXITY" <<'EOF'
+        import json, sys
+        raw, harness, complexity = sys.argv[1], sys.argv[2], sys.argv[3]
+        # Errors go to stderr: stdout is captured by the command substitution as the assignments.
+        def fail(title, message):
+            print(f'::error title={title}::{message}', file=sys.stderr)
+            sys.exit(1)
+        if not raw:
+            if harness == 'vibe':
+                fail('No model policy',
+                     "harness 'vibe' runs on a named model: give ai-agent-setup a models_config "
+                     "(the AI_AGENT_MODELS organization variable in the reusable workflows)")
+            print('::warning::No models_config: the installed CLI keeps its own model aliases, '
+                  'so its default model answers', file=sys.stderr)
+            sys.exit(0)
+        try:
+            policy = json.loads(raw)
+        except ValueError as e:
+            fail('models_config is malformed', f'the model policy is not valid JSON: {e}')
+        section = policy.get(harness) if isinstance(policy, dict) else None
+        if not isinstance(section, dict):
+            fail('models_config lacks a harness section', f"no '{harness}' key in the model policy")
+        tiers = {}
+        for tier in ('simple', 'medium', 'complex'):
+            model = section.get(tier)
+            if not isinstance(model, str) or not model.strip():
+                fail('models_config lacks a tier', f"the '{harness}' section has no '{tier}' model")
+            tiers[tier] = model.strip()
+        if complexity not in tiers:
+            fail('Unknown complexity', f"'{complexity}' is not one of simple, medium, complex")
+        print(f"AGENT_MODEL={tiers[complexity]}")
+        # The tier names of Claude Code's three model aliases, so its own internal routing
+        # (helper calls on haiku, hard reasoning on opus) follows the same policy.
+        print(f"ALIAS_HAIKU_MODEL={tiers['simple']}")
+        print(f"ALIAS_SONNET_MODEL={tiers['medium']}")
+        print(f"ALIAS_OPUS_MODEL={tiers['complex']}")
+        # Vibe declares its allowed models in one list; the tier of the run picks the active one.
+        print('VIBE_ALLOWED_MODELS=' + ','.join(dict.fromkeys(tiers.values())))
+        EOF
+        ) || exit 1
+        if [ -n "$RESOLVED" ]; then
+          printf '%s\n' "$RESOLVED" | tee -a "$GITHUB_ENV"
+        fi
+
     - name: Install the agent harness
       shell: bash
       env:
@@ -112,11 +157,7 @@ runs:
         INPUT_CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
         INPUT_CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
         INPUT_REUSE_INSTALLED_CLAUDE_CODE: ${{ inputs.reuse_installed_claude_code }}
-        INPUT_DEFAULT_OPUS_MODEL: ${{ inputs.default_opus_model }}
-        INPUT_DEFAULT_SONNET_MODEL: ${{ inputs.default_sonnet_model }}
-        INPUT_DEFAULT_HAIKU_MODEL: ${{ inputs.default_haiku_model }}
         INPUT_VIBE_VERSION: ${{ inputs.vibe_version }}
-        INPUT_VIBE_MODELS: ${{ inputs.vibe_models }}
         INPUT_MISTRAL_API_KEY: ${{ inputs.mistral_api_key }}
         INPUT_ANTHROPIC_BASE_URL: ${{ inputs.anthropic_base_url }}
         INPUT_ANTHROPIC_AUTH_TOKEN: ${{ inputs.anthropic_auth_token }}

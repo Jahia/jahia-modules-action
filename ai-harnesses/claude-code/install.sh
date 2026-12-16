@@ -59,9 +59,11 @@ configure_credentials() {
   {
     echo "ANTHROPIC_BASE_URL=$INPUT_ANTHROPIC_BASE_URL"
     echo "ANTHROPIC_AUTH_TOKEN=$INPUT_ANTHROPIC_AUTH_TOKEN"
-    [ -n "${INPUT_DEFAULT_OPUS_MODEL:-}" ] && echo "ANTHROPIC_DEFAULT_OPUS_MODEL=$INPUT_DEFAULT_OPUS_MODEL"
-    [ -n "${INPUT_DEFAULT_SONNET_MODEL:-}" ] && echo "ANTHROPIC_DEFAULT_SONNET_MODEL=$INPUT_DEFAULT_SONNET_MODEL"
-    [ -n "${INPUT_DEFAULT_HAIKU_MODEL:-}" ] && echo "ANTHROPIC_DEFAULT_HAIKU_MODEL=$INPUT_DEFAULT_HAIKU_MODEL"
+    # The tier models of the resolved policy (ALIAS_*), when there was one: the CLI's internal
+    # routing (helper calls on haiku, hard reasoning on opus) follows the org policy too.
+    [ -n "${ALIAS_OPUS_MODEL:-}" ] && echo "ANTHROPIC_DEFAULT_OPUS_MODEL=$ALIAS_OPUS_MODEL"
+    [ -n "${ALIAS_SONNET_MODEL:-}" ] && echo "ANTHROPIC_DEFAULT_SONNET_MODEL=$ALIAS_SONNET_MODEL"
+    [ -n "${ALIAS_HAIKU_MODEL:-}" ] && echo "ANTHROPIC_DEFAULT_HAIKU_MODEL=$ALIAS_HAIKU_MODEL"
     echo "AGENT_USES_GATEWAY=true"
   } >> "$GITHUB_ENV"
 }

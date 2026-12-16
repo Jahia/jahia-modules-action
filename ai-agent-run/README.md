@@ -120,7 +120,7 @@ nothing here.
 | `allowed_tools` | yes | — | Claude Code: the `--allowedTools` value, everything the agent may use, named explicitly. Vibe: translated into the tool policy of the run ([Tool rules on Vibe](#tool-rules-on-vibe)) |
 | `disallowed_tools` | no | `''` | Claude Code: the `--disallowedTools` value; a deny rule beats an allow rule, a cloned repository's own settings included. Vibe: translated the same way |
 | `vibe_tool_permissions` | no | `''` | Vibe: the tool policy of the run, a TOML fragment (`[tools.bash]`, `[tools.write_file]`, `[tools.edit]` tables) appended to the run's `config.toml` in place of the translation of the two inputs above; for a rule the translation cannot hold |
-| `model` | yes | — | `--model` value. Claude Code: a gateway alias (`opus`, `sonnet`, `haiku`) or a verbatim model name; empty passes no `--model`, leaving the CLI default, which moves with `claude_code_version`. Vibe: a model `ai-agent-setup`'s `vibe_models` declared; empty runs the first of that list |
+| `model` | no | `''` | Escape hatch: one model name passed to the CLI as `--model` verbatim, for an experiment that must pin it. Empty (the normal case) runs the model of the job's complexity tier: `ai-agent-setup` resolved it from `models_config` into the `AGENT_MODEL` environment variable — name the tier there, not the model here |
 | `cortex_path` | yes | — | Absolute path of the cortex checkout, from `ai-agent-setup`'s `cortex_path` output |
 | `log_dir` | yes | — | Directory for `agent.prompt.md`, `agent.stream.jsonl`, `agent.stderr.log` (created, passed as `--add-dir`) — upload it as an artifact |
 | `permission_mode` | no | `dontAsk` | Claude Code: the `--permission-mode` value; headless runs keep `dontAsk` |

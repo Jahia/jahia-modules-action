@@ -124,7 +124,7 @@ sources, so run it before pushing.
   `BASTION_SSH_PRIVATE_KEY_JAHIACI` (the 30-day log upload to the Jahia
   servers),
   `AI_LITELLM_AUTH_TOKEN` (the shared gateway key), `AI_LITELLM_BASE_URL`,
-  `AI_LITELLM_ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`, `CORTEX_TELEMETRY_TOKEN`, and the mTLS
+  `AI_AGENT_MODELS` (whose `claude-code` tiers fill the three aliases), `CORTEX_TELEMETRY_TOKEN`, and the mTLS
   bastion surface (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`,
   `INFRAJAHIA_MTLS_STEP_ROOT`, `INFRAJAHIA_MTLS_SERVER_CA`).
 - The agent job needs `permissions: id-token: write` for the tunnel, and the repository that runs

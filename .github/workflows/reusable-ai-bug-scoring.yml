@@ -41,11 +41,16 @@ on:
         type: number
         required: false
         default: 60
-      model:
-        description: "Model the agent runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim)"
+      complexity:
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
         type: string
         required: false
-        default: "opus"
+        default: "complex"
+      models_config:
+        description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
+        type: string
+        required: false
+        default: ""
       cortex_ref:
         description: "Git ref of the cortex harness to use"
         type: string
@@ -83,11 +88,16 @@ on:
         type: number
         required: false
         default: 60
-      model:
-        description: "Model the agent runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim)"
+      complexity:
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
         type: string
         required: false
-        default: "opus"
+        default: "complex"
+      models_config:
+        description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
+        type: string
+        required: false
+        default: ""
       cortex_ref:
         description: "Git ref of the cortex harness to use"
         type: string
@@ -165,9 +175,8 @@ jobs:
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
+          complexity: ${{ inputs.complexity }}
           cortex_ref: ${{ inputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -178,7 +187,6 @@ jobs:
           bugs: ${{ needs.select-bugs.outputs.bugs }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           field_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          model: ${{ inputs.model }}
           dry_run: ${{ inputs.dry_run }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
 

@@ -22,8 +22,9 @@ inputs:
     required: false
     default: ''
   model:
-    description: 'Model the agent runs on, passed to the CLI as --model. Claude Code: an alias the gateway maps (`opus`, `sonnet`, `haiku` — see ai-agent-setup''s `default_*_model` inputs) or a model name it serves verbatim; empty leaves the CLI default, which moves with `claude_code_version`. Vibe: a model of ai-agent-setup''s vibe_models; empty runs the first of that list. Required so the calling duty pins its own choice, the way each dedicated action does.'
-    required: true
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim, for an experiment or a benchmark that must pin it. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable — name the tier there, not the model here, so the model names can evolve in the AI_AGENT_MODELS variable while the calling workflow stays unchanged.'
+    required: false
+    default: ''
   cortex_path:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup). The agent starts there, so cortex''s skills and instructions auto-load on a harness that reads them.'
     required: true
@@ -126,7 +127,8 @@ runs:
         PROMPT_FILE: ${{ steps.prep.outputs.log_dir }}/agent.prompt.md
         BUDGET_MINUTES: ${{ steps.prep.outputs.budget_minutes }}
         RESERVE_MINUTES: ${{ steps.prep.outputs.reserve_minutes }}
-        AGENT_MODEL: ${{ inputs.model }}
+        # The pinned model wins over the tier-resolved one of the job environment.
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         PROGRESS: ${{ inputs.progress }}
         INPUT_ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
         INPUT_DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}

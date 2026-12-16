@@ -12,9 +12,9 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup)'
     required: true
   model:
-    description: 'Model the agent runs on, passed to the Claude Code CLI as --model: either an alias the gateway maps (`opus`, `sonnet`, `haiku` — see ai-agent-setup''s `default_*_model` inputs) or a model name it serves verbatim. Empty means no --model at all, leaving whatever the installed CLI defaults to — and that default moves with `claude_code_version`, which is why this duty pins it here instead. Triage reads logs and matches known signatures, so it runs on sonnet.'
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. Triage reads logs and matches known signatures: the reusable workflow declares it medium.'
     required: false
-    default: 'sonnet'
+    default: ''
   marker:
     description: 'Hidden marker string the agent must put in every triage comment'
     required: false
@@ -48,7 +48,7 @@ runs:
         ISSUES_JSON: ${{ inputs.issues }}
         MARKER: ${{ inputs.marker }}
         POST_COMMENTS: ${{ inputs.post_comments }}
-        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
@@ -82,7 +82,7 @@ runs:
         # The CI-run restart (transient-infrastructure signatures) is only permitted when the
         # agent acts for real; review mode stays strictly observational.
         ALLOWED_TOOLS: ${{ inputs.post_comments == 'true' && format('{0},Bash(tools/gh-wrapper/bin/gh-wrapper run rerun *)', inputs.allowed_tools) || inputs.allowed_tools }}
-        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         ISSUE_KEYS: ${{ steps.prep.outputs.issue_keys }}
       run: |
