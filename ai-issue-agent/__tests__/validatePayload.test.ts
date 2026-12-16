@@ -10,13 +10,20 @@ const ORIGIN = { repository: 'Jahia/sandbox', number: 12 }
 
 const run = (
   payload: unknown,
-  { prompt = 'Fix the bug', owner = 'Jahia' }: { prompt?: string; owner?: string } = {},
+  {
+    prompt = 'Fix the bug',
+    owner = 'Jahia',
+    harness = 'claude-code',
+    modelsJson = '',
+  }: { prompt?: string; owner?: string; harness?: string; modelsJson?: string } = {},
 ): DispatchOutputs =>
   validatePayload({
     payload: typeof payload === 'string' ? payload : JSON.stringify(payload),
     prompt,
     owner,
     serverUrl: 'https://github.com',
+    harness,
+    modelsJson,
   })
 
 const valid = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -31,6 +38,7 @@ describe('validatePayload, accepted payloads', () => {
       runs_on: '["self-hosted","default"]',
       timeout_minutes: '65',
       model: 'opus',
+      model_complexity: 'complex',
       issue_url: 'https://github.com/Jahia/sandbox/issues/12',
       origin_repository: 'Jahia/sandbox',
       origin_number: '12',
@@ -71,7 +79,7 @@ describe('validatePayload, accepted payloads', () => {
   it('passes explicit fields through', () => {
     const outputs = run(
       valid({
-        model: 'sonnet',
+        model_complexity: 'standard',
         session_index: 3,
         guard_run_id: 123456,
         cortex_ref: 'feat/x',
@@ -83,6 +91,7 @@ describe('validatePayload, accepted payloads', () => {
     )
     expect(outputs).toMatchObject({
       model: 'sonnet',
+      model_complexity: 'standard',
       session_index: '3',
       guard_run_id: '123456',
       cortex_ref: 'feat/x',
@@ -125,8 +134,9 @@ describe('validatePayload, refused payloads', () => {
     refuses('null', 'must be a JSON object')
   })
 
-  it('refuses an unsupported version', () => {
-    refuses(valid({ version: 2 }), 'version must be an integer from 1 to 1')
+  it('accepts the payload of version 2 and refuses any other version', () => {
+    expect(() => run(valid({ version: 2 }))).not.toThrow()
+    refuses(valid({ version: 3 }), 'version must be an integer from 1 to 2')
   })
 
   it('refuses a timeout outside 6 to 360', () => {
@@ -203,6 +213,26 @@ describe('validatePayload, refused payloads', () => {
     refuses(valid({ model: 7 }), 'model must be a string matching')
   })
 
+  it.each(['medium', 'opus', 'haiku'])(
+    'refuses the complexity %p, which is not one of the three',
+    (bad) => {
+      refuses(
+        valid({ model_complexity: bad }),
+        'model_complexity must be simple, standard or complex',
+      )
+    },
+  )
+
+  it.each([7, null, true, ['simple']])(
+    'refuses the complexity %p, which is not a string',
+    (bad) => {
+      refuses(
+        valid({ model_complexity: bad }),
+        'model_complexity must be simple, standard or complex',
+      )
+    },
+  )
+
   it.each(['debug', 'skip_smoke_tests', 'reuse_claude_code'])(
     'requires %s to be a boolean',
     (name) => {
@@ -240,7 +270,63 @@ describe('renderSummary', () => {
     const summary = renderSummary(run(valid()), 11)
     expect(summary).toContain('### AI agent execution')
     expect(summary).toContain('| timeout_minutes | `65` |')
+    expect(summary).toContain('| model | `opus` |')
+    expect(summary).toContain('| model_complexity | `complex` |')
     expect(summary).toContain('| prompt length | 11 characters |')
+  })
+})
+
+describe('the model of a complexity', () => {
+  it('resolves each complexity through the built-in mapping of claude-code', () => {
+    expect(run(valid({ model_complexity: 'simple' })).model).toBe('haiku')
+    expect(run(valid({ model_complexity: 'standard' })).model).toBe('sonnet')
+    expect(run(valid({ model_complexity: 'complex' })).model).toBe('opus')
+  })
+
+  it('resolves an alias of a version 1 payload back to the same model', () => {
+    expect(run(valid({ model: 'sonnet' }))).toMatchObject({
+      model: 'sonnet',
+      model_complexity: 'standard',
+    })
+    expect(run(valid({ model: 'glm-5.3' }))).toMatchObject({
+      model: 'opus',
+      model_complexity: 'complex',
+    })
+  })
+
+  it('resolves through the mapping of the harness the variable names', () => {
+    const modelsJson = '{"claude-code":{"complex":"glm-5.3"},"vibe":{"simple":"mistral-small"}}'
+    expect(run(valid({ model_complexity: 'complex' }), { modelsJson }).model).toBe('glm-5.3')
+    expect(run(valid({ model_complexity: 'simple' }), { harness: 'vibe', modelsJson }).model).toBe(
+      'mistral-small',
+    )
+  })
+
+  it('resolves a harness with no entry of its own to the default of the harness', () => {
+    expect(run(valid({ model_complexity: 'simple' }), { harness: 'vibe' }).model).toBe('')
+    expect(
+      run(valid({ model_complexity: 'complex' }), {
+        harness: 'vibe',
+        modelsJson: '{"claude-code":{}}',
+      }).model,
+    ).toBe('')
+  })
+
+  it('resolves through the built-in mapping when the variable is not readable JSON', () => {
+    expect(run(valid({ model_complexity: 'simple' }), { modelsJson: '{not json' }).model).toBe(
+      'haiku',
+    )
+  })
+
+  it('resolves through the built-in mapping when the entry fails the model pattern', () => {
+    const modelsJson = '{"claude-code":{"simple":"a model; rm -rf /"}}'
+    expect(run(valid({ model_complexity: 'simple' }), { modelsJson }).model).toBe('haiku')
+  })
+
+  it('resolves through the built-in mapping when the variable names no entry for the complexity', () => {
+    expect(
+      run(valid({ model_complexity: 'standard' }), { modelsJson: '{"claude-code":{}}' }).model,
+    ).toBe('sonnet')
   })
 })
 

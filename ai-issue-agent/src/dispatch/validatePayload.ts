@@ -18,6 +18,11 @@ export interface DispatchInput {
   // Owner of the repository that runs the workflow: the origin must belong to it.
   owner: string
   serverUrl: string
+  // The harness the session runs on, and the mapping of complexity to model per harness that
+  // the operator sets as one JSON variable. Both are optional: the built-in mapping of
+  // claude-code applies when the operator sets none.
+  harness?: string
+  modelsJson?: string
 }
 
 export type DispatchOutputs = Record<
@@ -25,6 +30,7 @@ export type DispatchOutputs = Record<
   | 'runs_on'
   | 'timeout_minutes'
   | 'model'
+  | 'model_complexity'
   | 'issue_url'
   | 'origin_repository'
   | 'origin_number'
@@ -72,11 +78,49 @@ const resolveRunner = (runner: unknown): RunnerFlavour | undefined => {
 
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
+// The model a complexity resolves to. A model name is safe for an output the workflow reads as
+// an expression later on, so a mapping entry that fails the pattern is no entry: the built-in
+// mapping applies, and the job summary still shows the model the session runs on.
+const MODEL = /^[A-Za-z0-9._:/-]{0,100}$/
+
+// The mapping that applies when the operator sets none: the aliases of claude-code, which the
+// CLI maps through the gateway variables of the setup. A harness with no entry of its own runs
+// on the default of the harness, which an empty model asks for.
+const BUILT_IN_MODELS: Record<string, Record<string, string>> = {
+  'claude-code': { simple: 'haiku', standard: 'sonnet', complex: 'opus' },
+}
+
+// The complexity an alias of a version 1 payload stands for, so the old spelling resolves too.
+const COMPLEXITY_OF_ALIAS: Record<string, string> = {
+  haiku: 'simple',
+  sonnet: 'standard',
+  opus: 'complex',
+}
+
+const resolveModel = (complexity: string, harness: string, modelsJson: string): string => {
+  if (modelsJson.trim() !== '') {
+    try {
+      const models: unknown = JSON.parse(modelsJson)
+      if (isRecord(models)) {
+        const ofHarness: unknown = models[harness]
+        const model: unknown = isRecord(ofHarness) ? ofHarness[complexity] : undefined
+        if (typeof model === 'string' && MODEL.test(model)) return model
+      }
+    } catch {
+      // A mapping that cannot be read is a misconfiguration, not a refusal: every session
+      // falls back to the built-in mapping, and the summary names the model it ran on.
+    }
+  }
+  return BUILT_IN_MODELS[harness]?.[complexity] ?? ''
+}
+
 export const validatePayload = ({
   payload: rawPayload,
   prompt,
   owner,
   serverUrl,
+  harness = 'claude-code',
+  modelsJson = '',
 }: DispatchInput): DispatchOutputs => {
   if (prompt.trim() === '') fail('the prompt is empty: a session needs a request')
 
@@ -113,7 +157,7 @@ export const validatePayload = ({
     return String(value)
   }
 
-  integer('version', 1, 1, 1)
+  integer('version', 1, 2, 1)
 
   // A flavour of the runner list. `runs-on` comes from the list, never from the payload.
   const runner = pick(payload, 'runner', DEFAULT_RUNNER)
@@ -126,6 +170,25 @@ export const validatePayload = ({
   const runsOn = flavour.runsOn
 
   const timeout = integer('timeout_minutes', 6, 360, 65)
+
+  // The payload names the complexity of the task (version 2). A version 1 payload names an
+  // alias instead, which maps back to a complexity so the old spelling resolves the same way.
+  const complexityField = pick(payload, 'model_complexity', undefined)
+  let complexity: string
+  if (complexityField === undefined) {
+    complexity = COMPLEXITY_OF_ALIAS[text('model', MODEL, 'opus')] ?? 'complex'
+  } else {
+    if (
+      typeof complexityField !== 'string' ||
+      !/^(simple|standard|complex)$/.test(complexityField)
+    ) {
+      return fail(
+        `model_complexity must be simple, standard or complex, got ${show(complexityField)}`,
+      )
+    }
+    complexity = complexityField
+  }
+  const model = resolveModel(complexity, harness, modelsJson)
 
   const origin = payload.origin
   if (!isRecord(origin)) return fail('origin is required: {repository, number, target}')
@@ -156,7 +219,8 @@ export const validatePayload = ({
     trigger: text('trigger', /^(mention|review|summary)$/, 'mention'),
     runs_on: JSON.stringify(runsOn),
     timeout_minutes: String(timeout),
-    model: text('model', /^[A-Za-z0-9._:/-]{0,100}$/, 'opus'),
+    model,
+    model_complexity: complexity,
     issue_url: `${serverUrl}/${repository}/${kind}/${String(number)}`,
     origin_repository: repository,
     origin_number: String(number),
@@ -179,6 +243,7 @@ export const renderSummary = (outputs: DispatchOutputs, promptLength: number): s
     'runs_on',
     'timeout_minutes',
     'model',
+    'model_complexity',
     'issue_url',
     'session_index',
     'guard_run_id',

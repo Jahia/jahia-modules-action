@@ -13,6 +13,8 @@ const run = async (): Promise<void> => {
       prompt,
       owner: process.env.GITHUB_REPOSITORY_OWNER ?? '',
       serverUrl: process.env.GITHUB_SERVER_URL ?? 'https://github.com',
+      harness: core.getInput('harness') || 'claude-code',
+      modelsJson: core.getInput('models_json'),
     })
     for (const [key, value] of Object.entries(outputs)) core.setOutput(key, value)
     await core.summary.addRaw(renderSummary(outputs, prompt.length)).write()

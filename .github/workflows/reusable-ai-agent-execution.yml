@@ -15,15 +15,17 @@
 # (`origin`), which can live in another repository. The guard of the issue agent stays in
 # front of this workflow: it takes the lock, and `guard_run_id` lets finalize release it.
 #
-# The payload contract (version 1) is in ai-issue-agent/README.md, section "Dispatched
-# sessions". A field that the payload omits takes its default there.
+# The payload contract (version 2) is in ai-issue-agent/README.md, section "Dispatched
+# sessions". A field that the payload omits takes its default there. The payload names the
+# model complexity of the session: the parse step resolves the model from it, per harness,
+# through the AI_AGENT_MODELS variable of the operator.
 name: AI Agent Execution
 
 on:
   workflow_call:
     inputs:
       payload:
-        description: "JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
+        description: "JSON object: runner, timeout_minutes, model_complexity, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
         type: string
         required: true
       prompt:
@@ -67,7 +69,7 @@ jobs:
       # workflow with the agent account's token, so a legitimate run always carries that
       # account as its actor, and no other account can produce it without the token. Any other
       # dispatch bypassed the gate (requester check, single-agent lock) and the triage (runner,
-      # model and timeout decision), so it is refused before the payload is read. A re-run of a
+      # complexity and timeout decision), so it is refused before the payload is read. A re-run of a
       # legitimate run keeps the original actor and still passes; a test dispatches with the
       # agent account's token, exactly as the triage does.
       - name: Refuse a dispatch that bypassed the triage
@@ -90,6 +92,8 @@ jobs:
         with:
           payload: ${{ inputs.payload }}
           prompt: ${{ inputs.prompt }}
+          harness: ${{ vars.AI_AGENT_HARNESS || 'claude-code' }}
+          models_json: ${{ vars.AI_AGENT_MODELS }}
 
       # The guard refuses a pull request whose head lives in a fork, because the agent runs on a
       # runner that holds the agent secrets. A dispatched session gets the same refusal here,
@@ -236,7 +240,7 @@ jobs:
           outcome: ${{ job.status }}
 
   # An AI review dispatched by the triage of reusable-ai-request.yml. Only the runner, the
-  # timeout and the model come from the payload, and the review logic stays in the
+  # timeout and the model complexity come from the payload, and the review logic stays in the
   # ai-pr-review action. No finalize: a review holds no lock and no ledger. The gate of the
   # caller posted the sticky status comment this job updates.
   review:

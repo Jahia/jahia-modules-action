@@ -1,13 +1,21 @@
 name: AI Issue Agent — Parse dispatch
-description: Deterministic (LLM-free) validation of the payload of a dispatched agent session. Every field is checked against a strict pattern before it becomes an output, because an output is read as an expression later on. The payload contract (version 1) is in ../README.md.
+description: Deterministic (LLM-free) validation of the payload of a dispatched agent session. Every field is checked against a strict pattern before it becomes an output, because an output is read as an expression later on. The payload contract (version 2) is in ../README.md.
 
 inputs:
   payload:
-    description: 'JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields.'
+    description: 'JSON object: runner, timeout_minutes, model_complexity, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields.'
     required: true
   prompt:
     description: 'The request of the session. Only its presence is checked here.'
     required: true
+  harness:
+    description: 'The harness the session runs on, which picks the mapping that resolves the model from the complexity.'
+    required: false
+    default: 'claude-code'
+  models_json:
+    description: 'The mapping of complexity to model per harness, as one JSON object the operator sets (the AI_AGENT_MODELS variable). Empty uses the built-in mapping of claude-code.'
+    required: false
+    default: ''
 
 outputs:
   trigger:
@@ -17,7 +25,9 @@ outputs:
   timeout_minutes:
     description: 'Timeout of the agent job, from 6 to 360 minutes (default 65)'
   model:
-    description: 'Model alias or name (default opus)'
+    description: 'Model the session runs on: the complexity of the payload resolved through the mapping of its harness (default opus)'
+  model_complexity:
+    description: 'Model complexity of the payload: simple, standard or complex (default complex)'
   issue_url:
     description: 'URL of the issue or pull request the session reports on'
   origin_repository:

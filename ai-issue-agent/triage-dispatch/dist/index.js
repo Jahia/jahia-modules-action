@@ -29965,7 +29965,41 @@ const resolveRunner = (runner) => {
     return runners_1.RUNNER_FLAVOURS.find((flavour) => [...flavour.runsOn].sort().join(',') === labels);
 };
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => {
+// The model a complexity resolves to. A model name is safe for an output the workflow reads as
+// an expression later on, so a mapping entry that fails the pattern is no entry: the built-in
+// mapping applies, and the job summary still shows the model the session runs on.
+const MODEL = /^[A-Za-z0-9._:/-]{0,100}$/;
+// The mapping that applies when the operator sets none: the aliases of claude-code, which the
+// CLI maps through the gateway variables of the setup. A harness with no entry of its own runs
+// on the default of the harness, which an empty model asks for.
+const BUILT_IN_MODELS = {
+    'claude-code': { simple: 'haiku', standard: 'sonnet', complex: 'opus' },
+};
+// The complexity an alias of a version 1 payload stands for, so the old spelling resolves too.
+const COMPLEXITY_OF_ALIAS = {
+    haiku: 'simple',
+    sonnet: 'standard',
+    opus: 'complex',
+};
+const resolveModel = (complexity, harness, modelsJson) => {
+    if (modelsJson.trim() !== '') {
+        try {
+            const models = JSON.parse(modelsJson);
+            if (isRecord(models)) {
+                const ofHarness = models[harness];
+                const model = isRecord(ofHarness) ? ofHarness[complexity] : undefined;
+                if (typeof model === 'string' && MODEL.test(model))
+                    return model;
+            }
+        }
+        catch {
+            // A mapping that cannot be read is a misconfiguration, not a refusal: every session
+            // falls back to the built-in mapping, and the summary names the model it ran on.
+        }
+    }
+    return BUILT_IN_MODELS[harness]?.[complexity] ?? '';
+};
+const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, harness = 'claude-code', modelsJson = '', }) => {
     if (prompt.trim() === '')
         fail('the prompt is empty: a session needs a request');
     let parsed;
@@ -29998,7 +30032,7 @@ const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => 
             return fail(`${name} must be true or false, got ${show(value)}`);
         return String(value);
     };
-    integer('version', 1, 1, 1);
+    integer('version', 1, 2, 1);
     // A flavour of the runner list. `runs-on` comes from the list, never from the payload.
     const runner = pick(payload, 'runner', runners_1.DEFAULT_RUNNER);
     const flavour = resolveRunner(runner);
@@ -30007,6 +30041,21 @@ const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => 
     }
     const runsOn = flavour.runsOn;
     const timeout = integer('timeout_minutes', 6, 360, 65);
+    // The payload names the complexity of the task (version 2). A version 1 payload names an
+    // alias instead, which maps back to a complexity so the old spelling resolves the same way.
+    const complexityField = pick(payload, 'model_complexity', undefined);
+    let complexity;
+    if (complexityField === undefined) {
+        complexity = COMPLEXITY_OF_ALIAS[text('model', MODEL, 'opus')] ?? 'complex';
+    }
+    else {
+        if (typeof complexityField !== 'string' ||
+            !/^(simple|standard|complex)$/.test(complexityField)) {
+            return fail(`model_complexity must be simple, standard or complex, got ${show(complexityField)}`);
+        }
+        complexity = complexityField;
+    }
+    const model = resolveModel(complexity, harness, modelsJson);
     const origin = payload.origin;
     if (!isRecord(origin))
         return fail('origin is required: {repository, number, target}');
@@ -30035,7 +30084,8 @@ const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => 
         trigger: text('trigger', /^(mention|review|summary)$/, 'mention'),
         runs_on: JSON.stringify(runsOn),
         timeout_minutes: String(timeout),
-        model: text('model', /^[A-Za-z0-9._:/-]{0,100}$/, 'opus'),
+        model,
+        model_complexity: complexity,
         issue_url: `${serverUrl}/${repository}/${kind}/${String(number)}`,
         origin_repository: repository,
         origin_number: String(number),
@@ -30058,6 +30108,7 @@ const renderSummary = (outputs, promptLength) => {
         'runs_on',
         'timeout_minutes',
         'model',
+        'model_complexity',
         'issue_url',
         'session_index',
         'guard_run_id',
@@ -30341,6 +30392,13 @@ const readTrigger = () => {
     }
     return value;
 };
+const readComplexity = () => {
+    const value = core.getInput('model_complexity') || 'complex';
+    if (value !== 'simple' && value !== 'standard' && value !== 'complex') {
+        throw new Error(`model_complexity must be simple, standard or complex, got ${JSON.stringify(value)}`);
+    }
+    return value;
+};
 const run = async () => {
     core.setOutput('dispatched', 'false');
     core.setOutput('run_id', '');
@@ -30416,7 +30474,7 @@ const run = async () => {
             guardRunId: Number(process.env.GITHUB_RUN_ID ?? '0'),
             sessionIndex: Number(core.getInput('session_index') || '1'),
             timeoutJobMinutes,
-            defaultModel: core.getInput('model') || 'opus',
+            defaultComplexity: readComplexity(),
             cortexRef: core.getInput('cortex_ref') || 'main',
             owner: process.env.GITHUB_REPOSITORY_OWNER ?? '',
             serverUrl: process.env.GITHUB_SERVER_URL ?? 'https://github.com',
@@ -30436,10 +30494,10 @@ const run = async () => {
         core.setOutput('source', plan.source);
         core.setOutput('runner', runner);
         core.setOutput('timeout_minutes', String(plan.payload.timeout_minutes));
-        core.setOutput('model', String(plan.payload.model));
+        core.setOutput('model_complexity', String(plan.payload.model_complexity));
         core.setOutput('triage_seconds', String(triageSeconds));
         const where = dispatched.url === '' ? '' : `: run ${dispatched.id}, ${dispatched.url}`;
-        core.notice(`Dispatched ${workflow} on ${runner}, ${String(plan.payload.timeout_minutes)} min, ${String(plan.payload.model)} (${plan.source})${where}`);
+        core.notice(`Dispatched ${workflow} on ${runner}, ${String(plan.payload.timeout_minutes)} min, ${String(plan.payload.model_complexity)} complexity (${plan.source})${where}`);
         try {
             await summarize(plan, {
                 source: plan.source,
@@ -30447,7 +30505,7 @@ const run = async () => {
                 note: plan.note === '' ? '(none)' : plan.note,
                 runner: `\`${runner}\``,
                 timeout_minutes: `\`${String(plan.payload.timeout_minutes)}\``,
-                model: `\`${String(plan.payload.model)}\``,
+                model_complexity: `\`${String(plan.payload.model_complexity)}\``,
                 persona: `\`${decision?.persona ?? 'none'}\``,
                 decided_execution_repo: `\`${decision?.execution_repo ?? 'none'}\``,
                 reason: decision?.reason ?? 'none',
@@ -30499,11 +30557,11 @@ const requestBlock = (input) => {
     return `The request, verbatim (${author}${comment}):\n\n${cut}`;
 };
 const buildPayload = (input, parameters) => ({
-    version: 1,
+    version: 2,
     trigger: input.trigger,
     runner: parameters.runner,
     timeout_minutes: clamp(Math.min(parameters.timeoutMinutes, input.timeoutJobMinutes), MIN_TIMEOUT_MINUTES, MAX_TIMEOUT_MINUTES),
-    model: parameters.model,
+    model_complexity: parameters.modelComplexity,
     origin: {
         repository: input.origin.repo,
         number: input.origin.number,
@@ -30532,7 +30590,7 @@ const defaultPlan = (input, source, note) => {
     const payload = buildPayload(input, {
         runner: runners_1.DEFAULT_RUNNER,
         timeoutMinutes: input.timeoutJobMinutes,
-        model: input.defaultModel,
+        modelComplexity: input.defaultComplexity,
     });
     const prompt = requestBlock(input);
     const refused = refusal(input, payload, prompt);
@@ -30557,7 +30615,7 @@ const planDispatch = (input) => {
     const payload = buildPayload(input, {
         runner: decision.runner,
         timeoutMinutes: decision.timeout_minutes,
-        model: decision.model,
+        modelComplexity: decision.model_complexity,
     });
     const persona = decision.persona === null
         ? ''
@@ -30597,7 +30655,9 @@ const isDecision = (value) => isRecord(value) &&
     isOrigin(value.origin) &&
     typeof value.runner === 'string' &&
     Number.isInteger(value.timeout_minutes) &&
-    (value.model === 'haiku' || value.model === 'sonnet' || value.model === 'opus') &&
+    (value.model_complexity === 'simple' ||
+        value.model_complexity === 'standard' ||
+        value.model_complexity === 'complex') &&
     typeof value.prompt_brief === 'string' &&
     typeof value.reason === 'string' &&
     typeof value.execution_repo === 'string';
