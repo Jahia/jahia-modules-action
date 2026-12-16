@@ -12,7 +12,7 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup)'
     required: true
   model:
-    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. Triage reads logs and matches known signatures: the reusable workflow declares it medium.'
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. Triage reads logs and matches known signatures: the reusable workflow declares it standard.'
     required: false
     default: ''
   marker:

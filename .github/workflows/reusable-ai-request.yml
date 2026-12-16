@@ -199,7 +199,7 @@ jobs:
           # The triage session plans and answers in one screen of text; the session it
           # dispatches takes its own parameters from its decision. So the triage itself runs
           # at a fixed planning tier.
-          complexity: medium
+          complexity: standard
           cortex_ref: main
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}

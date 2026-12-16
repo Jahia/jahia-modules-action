@@ -41,10 +41,10 @@ on:
         required: false
         default: ""
       complexity:
-        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on when the plan's decision JSON names no model of its own."
+        description: "The tier of the work this job runs: simple, standard or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on when the plan's decision JSON names no model of its own."
         type: string
         required: false
-        default: "medium"
+        default: "standard"
       vibe_tool_permissions:
         description: "With harness vibe: a TOML fragment of Vibe tool permissions that is the whole tool policy of the session — the tool rules of the issue agent do not translate (several hold a * in the middle, which the translator refuses), so a vibe session needs this and fails loudly without it."
         type: string

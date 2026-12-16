@@ -31,13 +31,13 @@ inputs:
     required: false
     default: ''
   models_config:
-    description: 'The model policy of both harnesses, as one JSON object: a key per harness, each mapping the complexity tiers simple, medium and complex to model names. A workflow resolves it as `inputs.models_config || vars.AI_AGENT_MODELS || ''''`, because a composite action cannot read the vars context itself. Example: {"claude-code": {"simple": "model-a", "medium": "model-a", "complex": "model-b"}, "vibe": {"simple": "model-a", "medium": "model-b", "complex": "model-b"}}. Required for harness "vibe" (it runs on a named model); for harness "claude-code" empty leaves the installed CLI''s own model aliases unset, so its default model answers.'
+    description: 'The model policy of both harnesses, as one JSON object: a key per harness, each mapping the complexity tiers simple, standard and complex to model names. A workflow resolves it as `inputs.models_config || vars.AI_AGENT_MODELS || ''''`, because a composite action cannot read the vars context itself. Example: {"claude-code": {"simple": "model-a", "standard": "model-a", "complex": "model-b"}, "vibe": {"simple": "model-a", "standard": "model-b", "complex": "model-b"}}. Required for harness "vibe" (it runs on a named model); for harness "claude-code" empty leaves the installed CLI''s own model aliases unset, so its default model answers.'
     required: false
     default: ''
   complexity:
-    description: 'The tier of the work this job runs: simple, medium or complex. The tier names the table of models_config and becomes the AGENT_MODEL environment variable of the job, which ai-agent-run and the duties pass to the CLI as --model. The tier names stay stable while the model names of the variable evolve; ai-agent-run''s model input still pins one model verbatim and wins over the tier.'
+    description: 'The tier of the work this job runs: simple, standard or complex. The tier names the table of models_config and becomes the AGENT_MODEL environment variable of the job, which ai-agent-run and the duties pass to the CLI as --model. The tier names stay stable while the model names of the variable evolve; ai-agent-run''s model input still pins one model verbatim and wins over the tier.'
     required: false
-    default: 'medium'
+    default: 'standard'
   cortex_repository:
     description: 'Repository holding the cortex agentic harness'
     required: false
@@ -129,18 +129,18 @@ runs:
         if not isinstance(section, dict):
             fail('models_config lacks a harness section', f"no '{harness}' key in the model policy")
         tiers = {}
-        for tier in ('simple', 'medium', 'complex'):
+        for tier in ('simple', 'standard', 'complex'):
             model = section.get(tier)
             if not isinstance(model, str) or not model.strip():
                 fail('models_config lacks a tier', f"the '{harness}' section has no '{tier}' model")
             tiers[tier] = model.strip()
         if complexity not in tiers:
-            fail('Unknown complexity', f"'{complexity}' is not one of simple, medium, complex")
+            fail('Unknown complexity', f"'{complexity}' is not one of simple, standard, complex")
         print(f"AGENT_MODEL={tiers[complexity]}")
         # The tier names of Claude Code's three model aliases, so its own internal routing
         # (helper calls on haiku, hard reasoning on opus) follows the same policy.
         print(f"ALIAS_HAIKU_MODEL={tiers['simple']}")
-        print(f"ALIAS_SONNET_MODEL={tiers['medium']}")
+        print(f"ALIAS_SONNET_MODEL={tiers['standard']}")
         print(f"ALIAS_OPUS_MODEL={tiers['complex']}")
         # Vibe declares its allowed models in one list; the tier of the run picks the active one.
         print('VIBE_ALLOWED_MODELS=' + ','.join(dict.fromkeys(tiers.values())))
