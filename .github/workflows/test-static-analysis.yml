@@ -47,3 +47,22 @@ jobs:
       - name: Check that the action removed the checkout of the pull request history
         shell: bash
         run: test ! -e .static-analysis
+
+  # The audit-ci steps of the action, on an npm package of this repository. The level is critical,
+  # so the job tests the steps and not the vulnerabilities of the package.
+  audit:
+    runs-on: [self-hosted, slim]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run the action with the audit of the module and of the tests only
+        uses: ./static-analysis
+        with:
+          module_path: delivery/transfer-issue/
+          tests_path: delivery/transfer-issue/
+          auditci_level: critical
+          skip_lint_modules: true
+          skip_lint_tests: true
+          skip_vulns_modules: false
+          skip_vulns_tests: false
