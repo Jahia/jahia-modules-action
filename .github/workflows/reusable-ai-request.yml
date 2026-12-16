@@ -182,18 +182,24 @@ jobs:
       # The triage call is the smoke test, and the failure aftermath covers its failure, so
       # both model round trips of the setup are skipped. The warm runner already carries the
       # CLI.
-      - name: Set up Claude Code and the cortex harness
+      # The request chain has no inputs of its own: every caller dispatches it with secrets
+      # only, so the fallbacks read the organization variables directly.
+      - name: Set up the agent harness and the cortex harness
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@feat/ai-harness-selection
         with:
+          harness: ${{ vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: stable
           reuse_installed_claude_code: "true"
           skip_smoke_tests: "true"
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
-          complexity: ${{ inputs.complexity }}
+          models_config: ${{ vars.AI_AGENT_MODELS }}
+          # The triage session plans and answers in one screen of text; the session it
+          # dispatches takes its own parameters from its decision. So the triage itself runs
+          # at a fixed planning tier.
+          complexity: medium
           cortex_ref: main
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
