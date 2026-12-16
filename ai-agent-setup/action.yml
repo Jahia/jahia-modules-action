@@ -6,28 +6,12 @@ inputs:
     description: 'Agent harness to install: the name of a directory of ai-harnesses/, "claude-code" (default) or "vibe". A workflow resolves it as `inputs.harness || vars.AI_AGENT_HARNESS || ''claude-code''`, because a composite action cannot read the vars context itself. The action exports it as the AGENT_HARNESS job environment variable, which ai-agent-run and the dedicated duties follow.'
     required: false
     default: 'claude-code'
-  claude_code_version:
-    description: 'Harness "claude-code": Claude Code version to install (a specific version like 2.1.89, or "stable" / "latest")'
-    required: false
-    default: 'stable'
-  claude_code_oauth_token:
-    description: 'Harness "claude-code", opt-in. A Claude subscription OAuth token, from `claude setup-token`. When set, Claude Code talks to Anthropic with it and the gateway inputs are ignored. Leave it empty to use the gateway.'
-    required: false
-    default: ''
   anthropic_base_url:
-    description: 'Base URL of the LiteLLM gateway, whichever harness talks to it. Required unless the harness''s opt-in credential (claude_code_oauth_token or mistral_api_key) is set.'
+    description: 'Base URL of the LiteLLM gateway, whichever harness talks to it. Required unless the harness''s opt-in credential (claude_code_oauth_token or vibe_mistral_api_key) is set.'
     required: false
     default: ''
   anthropic_auth_token:
     description: 'Auth token for the gateway, whichever harness talks to it. Required unless the harness''s opt-in credential is set.'
-    required: false
-    default: ''
-  vibe_version:
-    description: 'Harness "vibe": version of the mistral-vibe package to install (a pip version like 3.1.4, or "latest")'
-    required: false
-    default: 'latest'
-  mistral_api_key:
-    description: 'Harness "vibe", opt-in. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way claude_code_oauth_token short-circuits the gateway for Claude Code. Leave it empty to use the gateway.'
     required: false
     default: ''
   models_config:
@@ -57,14 +41,32 @@ inputs:
   github_token:
     description: 'Token able to clone the cortex repository'
     required: true
-  reuse_installed_claude_code:
-    description: 'Harness "claude-code": when "true" and a claude binary is already on the runner, skip the download if it matches claude_code_version: a pinned version must equal it, while "stable" or "latest" accepts whatever is installed (a runner image that bakes the CLI). Default "false" always installs.'
-    required: false
-    default: 'false'
   skip_smoke_tests:
     description: 'When "true", skip the smoke tests of the harness: real model round trips that take seconds to minutes on a slow gateway, so a caller whose next step is itself a model call can drop them. Default "false" runs them.'
     required: false
     default: 'false'
+  # Claude Code
+  claude_code_version:
+    description: 'Claude Code version to install (a specific version like 2.1.89, or "stable" / "latest")'
+    required: false
+    default: 'stable'
+  claude_code_oauth_token:
+    description: 'Opt-in. A Claude subscription OAuth token, from `claude setup-token`. When set, Claude Code talks to Anthropic with it and the gateway inputs are ignored. Leave it empty to use the gateway.'
+    required: false
+    default: ''
+  reuse_installed_claude_code:
+    description: 'When "true" and a claude binary is already on the runner, skip the download if it matches claude_code_version: a pinned version must equal it, while "stable" or "latest" accepts whatever is installed (a runner image that bakes the CLI). Default "false" always installs.'
+    required: false
+    default: 'false'
+  # Vibe
+  vibe_version:
+    description: 'Version of the mistral-vibe package to install (a pip version like 3.1.4, or "latest")'
+    required: false
+    default: 'latest'
+  vibe_mistral_api_key:
+    description: 'Opt-in. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way claude_code_oauth_token short-circuits the gateway for Claude Code. Leave it empty to use the gateway.'
+    required: false
+    default: ''
 
 outputs:
   cortex_path:
@@ -158,7 +160,7 @@ runs:
         INPUT_CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
         INPUT_REUSE_INSTALLED_CLAUDE_CODE: ${{ inputs.reuse_installed_claude_code }}
         INPUT_VIBE_VERSION: ${{ inputs.vibe_version }}
-        INPUT_MISTRAL_API_KEY: ${{ inputs.mistral_api_key }}
+        INPUT_VIBE_MISTRAL_API_KEY: ${{ inputs.vibe_mistral_api_key }}
         INPUT_ANTHROPIC_BASE_URL: ${{ inputs.anthropic_base_url }}
         INPUT_ANTHROPIC_AUTH_TOKEN: ${{ inputs.anthropic_auth_token }}
       run: bash "$HARNESS_DIR/install.sh"

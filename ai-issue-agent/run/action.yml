@@ -19,8 +19,16 @@ inputs:
   cortex_path:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup)'
     required: true
-  model:
-    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. An issue agent reasons over an open-ended brief: the caller names its tier.'
+  agent_login:
+    description: 'GitHub username of the AI agent account (rendered into the prompt; the issue-agent tool defaults to it too)'
+    required: false
+    default: 'jahia-ai'
+  git_user_email:
+    description: 'Email of the author and the committer of each commit the session makes, whose name is agent_login. GitHub marks a signed commit verified only when this email is a verified email of the account that holds the key. The email must also be a user ID of the key, and [EMAIL_REDACTED] is both.'
+    required: false
+    default: '[EMAIL_REDACTED]'
+  gpg_key:
+    description: 'Armored GPG private key of the agent account, encoded in base64: the AI_AGENT_GPG_KEY organization secret. Empty leaves the commits of the session unsigned, and a branch with required_signatures then refuses to merge them.'
     required: false
     default: ''
   gpg_key_id:
@@ -31,6 +39,10 @@ inputs:
     description: 'Passphrase of the GPG key in gpg_key: the AI_AGENT_GPG_KEY_PASSPHRASE organization secret. Only the signing step reads it. That step unlocks the key in gpg-agent for the whole job, so the environment of the agent session never holds the passphrase.'
     required: false
     default: ''
+  model:
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. An issue agent reasons over an open-ended brief: the caller names its tier.'
+    required: false
+    default: ''
   session_index:
     description: '1-based index of this session on the issue (the guard''s session_index output), rendered into the prompt'
     required: false
@@ -39,10 +51,6 @@ inputs:
     description: 'The timeout-minutes of the job running this action. The agent is stopped a few minutes BEFORE it, by this action, so the stream and the logs artifact are still produced — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators.'
     required: false
     default: '75'
-  debug:
-    description: 'Run the Claude Code CLI with --debug-file: its debug log lands in session.debug.log inside the logs artifact. --debug alone writes it to the config folder of Claude Code, outside the artifact'
-    required: false
-    default: 'false'
   jahia_artifacts_url:
     description: 'URL where the run''s logs artifact will be readable on the Jahia QA server once the workflow uploads it (VPN required). The caller composes it from the delete-on-<date> artifact name it also gives the upload step, so the link is known before the upload exists. Empty leaves the footer without an artifacts link.'
     required: false
@@ -55,18 +63,24 @@ inputs:
     description: 'Seconds between two progress appends on the session''s task comment (floor: 30). The updates are written by a small Node sidecar (src/status-comment.mjs) reading the stream file — no model call, so they cost no tokens — and are best-effort: a failing GitHub API never fails the session.'
     required: false
     default: '90'
-  allowed_tools:
-    description: 'Claude Code --allowedTools value for the agent: read/search tools, local file writes and utilities, read-only plain git, the three reads of a worktree `git -C sources/<name>@<slug> diff`, `show` and `status`, read-only gh (both spellings, gh and gh-wrapper — the agent works from inside cortex, whose CLAUDE.md routes gh through that wrapper), and the issue writes: gh-wrapper issue comment, issue edit, issue create (a person may ask for a new issue, whose duplicate check the wrapper runs) and issue close, which the cortex jahia-issue-agent skill governs — a close as completed, on a human request or on linked evidence with no remaining step, and a cortex PreToolUse hook refuses a close with no -c closing comment — and the board writes gh-wrapper project item-add and item-edit with their two reads, the route the cortex jahia-issue-agent skill moves to, and the issue-agent comment tool, which stays allowed while that skill moves to gh-wrapper. Neither route binds a write to the session''s issue: the token''s reach bounds it, and the prompt holds the session to its issue. The runner is ephemeral, so local operations are allowed generously — the safeguards live in the deny list, on the forge writes. The Software Developer write path runs through tools: cortex-sources for the worktree (its verbs one by one, never `exec`, which would run anything past the deny list), jahia-pr for the commit, and three writes that the cortex skills run from the harness root: `git -C sources/<name>@<slug> push -u origin <branch>`, gh-wrapper pr create, which a cortex PreToolUse hook refuses with no --draft, and the gh-wrapper api PATCH that edits a trail comment or the task comment. gh-wrapper pr edit/comment iterate on an open pull request. The README of ai-issue-agent states how the deny list closes each `*` of these rules. The prompt states this list verbatim (src/tool-surface.mjs renders it), so widening it here widens what the agent is told it may do.'
+  # Claude Code
+  claude_code_debug:
+    description: 'Run the Claude Code CLI with --debug-file: its debug log lands in session.debug.log inside the logs artifact. --debug alone writes it to the config folder of Claude Code, outside the artifact'
+    required: false
+    default: 'false'
+  claude_code_allowed_tools:
+    description: 'Claude Code --allowedTools value for the agent: the tool rules of the session, in the rule syntax of Claude Code. Read/search tools, local file writes and utilities, read-only plain git, the three reads of a worktree `git -C sources/<name>@<slug> diff`, `show` and `status`, read-only gh (both spellings, gh and gh-wrapper — the agent works from inside cortex, whose CLAUDE.md routes gh through that wrapper), and the issue writes: gh-wrapper issue comment, issue edit, issue create (a person may ask for a new issue, whose duplicate check the wrapper runs) and issue close, which the cortex jahia-issue-agent skill governs — a close as completed, on a human request or on linked evidence with no remaining step, and a cortex PreToolUse hook refuses a close with no -c closing comment — and the board writes gh-wrapper project item-add and item-edit with their two reads, the route the cortex jahia-issue-agent skill moves to, and the issue-agent comment tool, which stays allowed while that skill moves to gh-wrapper. Neither route binds a write to the session''s issue: the token''s reach bounds it, and the prompt holds the session to its issue. The runner is ephemeral, so local operations are allowed generously — the safeguards live in the deny list, on the forge writes. The Software Developer write path runs through tools: cortex-sources for the worktree (its verbs one by one, never `exec`, which would run anything past the deny list), jahia-pr for the commit, and three writes that the cortex skills run from the harness root: `git -C sources/<name>@<slug> push -u origin <branch>`, gh-wrapper pr create, which a cortex PreToolUse hook refuses with no --draft, and the gh-wrapper api PATCH that edits a trail comment or the task comment. gh-wrapper pr edit/comment iterate on an open pull request. The README of ai-issue-agent states how the deny list closes each `*` of these rules. The prompt states this list verbatim (src/tool-surface.mjs renders it), so widening it here widens what the agent is told it may do.'
     required: false
     default: 'Read,Write,Edit,Grep,Glob,Skill,Task,Agent,TodoWrite,Bash(tools/jahia-issue-agent/bin/jahia-issue-agent:*),Bash(tools/jahia-pr/bin/jahia-pr:*),Bash(tools/cortex-sources/bin/cortex-sources add:*),Bash(tools/cortex-sources/bin/cortex-sources acquire:*),Bash(tools/cortex-sources/bin/cortex-sources view:*),Bash(tools/cortex-sources/bin/cortex-sources sync:*),Bash(tools/cortex-sources/bin/cortex-sources path:*),Bash(tools/cortex-sources/bin/cortex-sources list:*),Bash(tools/cortex-sources/bin/cortex-sources current:*),Bash(tools/cortex-sources/bin/cortex-sources release:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git branch --show-current),Bash(git branch --list),Bash(git branch -a),Bash(git branch -r),Bash(git rev-parse:*),Bash(git ls-files:*),Bash(git blame:*),Bash(git cat-file:*),Bash(git fetch:*),Bash(git merge-base:*),Bash(git -C sources/*@* push -u origin *),Bash(git -C sources/*@* diff),Bash(git -C sources/*@* diff *),Bash(git -C sources/*@* show),Bash(git -C sources/*@* show *),Bash(git -C sources/*@* status),Bash(git -C sources/*@* status *),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh repo view:*),Bash(gh repo clone:*),Bash(gh search:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr diff:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr checks:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr create:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue create:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue close:*),Bash(tools/gh-wrapper/bin/gh-wrapper project item-add:*),Bash(tools/gh-wrapper/bin/gh-wrapper project item-edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper project field-list:*),Bash(tools/gh-wrapper/bin/gh-wrapper project view:*),Bash(tools/gh-wrapper/bin/gh-wrapper api --silent -X PATCH repos/*/issues/comments/* -F body=@*),Bash(tools/gh-wrapper/bin/gh-wrapper repo view:*),Bash(tools/gh-wrapper/bin/gh-wrapper search:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(grep:*),Bash(sed -n:*),Bash(sort:*),Bash(uniq:*),Bash(cut:*),Bash(diff:*),Bash(mkdir:*),Bash(cp:*),Bash(mv:*),Bash(touch:*),Bash(find:*),Bash(tar:*),Bash(zip:*),Bash(unzip:*),Bash(date:*),Bash(python3 -m json.tool:*)'
-  vibe_tool_permissions:
-    description: 'Harness "vibe" only: a TOML fragment of Vibe tool permissions that is the whole tool policy of the run — the allowed_tools and disallowed_tools rules are then left out, because the translator of the vibe harness refuses a rule it cannot hold (the issue-agent tool profile holds several, such as git -C with a worktree slug in the middle), and a run must fail loudly on a rule it cannot carry rather than run with a weaker policy.'
-    required: false
-    default: ''
-  disallowed_tools:
-    description: 'Claude Code --disallowedTools value. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. This list is the floor NO profile may cross: merge, ready and review; every raw gh issue write, including raw gh issue create and raw gh issue close, so a comment, an edit, a creation or a close runs through gh-wrapper or the issue-agent tool; gh-wrapper issue comment --delete-last, which could delete the overall-status comment (the agent account writes it too, so it can be the account''s last comment); arbitrary forge writes (gh api, release, workflow, secret), and the usual spellings of a gh-wrapper api write other than the comment PATCH; force, mirror and delete pushes, in the plain and the `git -C` spelling; git remote, whose set-url would point a later push at any repository the token can write; EnterWorktree, which would mint a worktree outside cortex-sources; and `--output`, which makes a git command write a file at any path. Raw gh pr create is denied, so a pull request opens through gh-wrapper pr create, and a cortex PreToolUse hook refuses a gh-wrapper pr create with no --draft. Each write is denied in every spelling that reaches it — `gh pr merge` and `gh-wrapper pr merge` are two prefixes, and a rule matches one prefix, so leaving any out leaves the write reachable. The allowed push, the three `git -C` reads and the PATCH hold a `*` in the middle, which would also take an inserted subcommand, option or refspec. So the rules on `git -C` and `gh-wrapper api` close each such `*`, and deny `..`, which moves a path to a parent, and a quote, a backslash, `$` and a backtick, which the shell would turn into a hidden option. The method rules of gh-wrapper api are no complete floor. The README of ai-issue-agent states each rule and what it leaves open.'
+  claude_code_disallowed_tools:
+    description: 'Claude Code --disallowedTools value: the deny rules of the session, in the rule syntax of Claude Code. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. This list is the floor NO profile may cross: merge, ready and review; every raw gh issue write, including raw gh issue create and raw gh issue close, so a comment, an edit, a creation or a close runs through gh-wrapper or the issue-agent tool; gh-wrapper issue comment --delete-last, which could delete the overall-status comment (the agent account writes it too, so it can be the account''s last comment); arbitrary forge writes (gh api, release, workflow, secret), and the usual spellings of a gh-wrapper api write other than the comment PATCH; force, mirror and delete pushes, in the plain and the `git -C` spelling; git remote, whose set-url would point a later push at any repository the token can write; EnterWorktree, which would mint a worktree outside cortex-sources; and `--output`, which makes a git command write a file at any path. Raw gh pr create is denied, so a pull request opens through gh-wrapper pr create, and a cortex PreToolUse hook refuses a gh-wrapper pr create with no --draft. Each write is denied in every spelling that reaches it — `gh pr merge` and `gh-wrapper pr merge` are two prefixes, and a rule matches one prefix, so leaving any out leaves the write reachable. The allowed push, the three `git -C` reads and the PATCH hold a `*` in the middle, which would also take an inserted subcommand, option or refspec. So the rules on `git -C` and `gh-wrapper api` close each such `*`, and deny `..`, which moves a path to a parent, and a quote, a backslash, `$` and a backtick, which the shell would turn into a hidden option. The method rules of gh-wrapper api are no complete floor. The README of ai-issue-agent states each rule and what it leaves open.'
     required: false
     default: 'NotebookEdit,EnterWorktree,Bash(git push --force*),Bash(git push -f*),Bash(git push --mirror*),Bash(git push --delete*),Bash(git push -d*),Bash(git push * --force*),Bash(git push * -f*),Bash(git push * --mirror*),Bash(git push * --delete*),Bash(git push * -d*),Bash(git push * +*),Bash(git push * :**),Bash(git -C * -* push *),Bash(git -C * * diff),Bash(git -C * * diff *),Bash(git -C * * show),Bash(git -C * * show *),Bash(git -C * * status),Bash(git -C * * status *),Bash(git * --output*),Bash(git -C * push * -*),Bash(git -C * push * +*),Bash(git -C * push *:**),Bash(git -C *..*),Bash(git -C *''*),Bash(git -C *"*),Bash(git -C *\\\\*),Bash(git -C *$*),Bash(git -C *`*),Bash(git remote:*),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh pr edit:*),Bash(gh pr ready:*),Bash(gh pr merge:*),Bash(gh pr close:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh issue close:*),Bash(gh api:*),Bash(gh release:*),Bash(gh workflow:*),Bash(gh secret:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr review:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr ready:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr close:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment *--delete-last*),Bash(tools/gh-wrapper/bin/gh-wrapper api * repos/* -* -*),Bash(tools/gh-wrapper/bin/gh-wrapper api *?*),Bash(tools/gh-wrapper/bin/gh-wrapper api *#*),Bash(tools/gh-wrapper/bin/gh-wrapper api *..*),Bash(tools/gh-wrapper/bin/gh-wrapper api *''*),Bash(tools/gh-wrapper/bin/gh-wrapper api *"*),Bash(tools/gh-wrapper/bin/gh-wrapper api *\\\\*),Bash(tools/gh-wrapper/bin/gh-wrapper api *$*),Bash(tools/gh-wrapper/bin/gh-wrapper api *`*),Bash(tools/gh-wrapper/bin/gh-wrapper api *-X POST*),Bash(tools/gh-wrapper/bin/gh-wrapper api *-X PUT*),Bash(tools/gh-wrapper/bin/gh-wrapper api *-X DELETE*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--method*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--input*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--raw-field*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--field*)'
+  # Vibe
+  vibe_tool_permissions:
+    description: 'The tool policy of a Vibe run, as a TOML fragment that is the whole tool policy of the session — the Claude Code tool rules are then left out, because the translator of the Vibe harness refuses a rule it cannot hold (the issue-agent tool profile holds several, such as git -C with a worktree slug in the middle), and a run must fail loudly on a rule it cannot carry rather than run with a weaker policy.'
+    required: false
+    default: ''
 
 outputs:
   logs_dir:
@@ -188,8 +202,8 @@ runs:
         AGENT_LOGIN: ${{ inputs.agent_login }}
         SESSION_INDEX: ${{ inputs.session_index }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
-        DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}
+        ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools }}
+        DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools }}
       with:
         github-token: ${{ inputs.github_token }}
         script: |
@@ -317,11 +331,11 @@ runs:
         # The tool rules of the run, in the syntax the harness contract reads: the harness
         # phases translate them (claude-code passes them through; vibe turns them into its own
         # policy, refusing a rule it cannot hold).
-        INPUT_ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
-        INPUT_DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}
+        INPUT_CLAUDE_CODE_ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools }}
+        INPUT_CLAUDE_CODE_DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools }}
         INPUT_VIBE_TOOL_PERMISSIONS: ${{ inputs.vibe_tool_permissions }}
-        INPUT_PERMISSION_MODE: dontAsk
-        INPUT_DEBUG: ${{ inputs.debug }}
+        INPUT_CLAUDE_CODE_PERMISSION_MODE: dontAsk
+        INPUT_CLAUDE_CODE_DEBUG: ${{ inputs.claude_code_debug }}
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}

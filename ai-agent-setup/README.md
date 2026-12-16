@@ -87,7 +87,7 @@ With `harness: vibe` the job gets the `mistral-vibe` Python package (pinned by `
 installed as a uv tool, and a **`VIBE_HOME` template**: a locked `config.toml` naming the
 provider (the LiteLLM gateway's OpenAI-compatible `/v1` route with the same
 `anthropic_base_url` and `anthropic_auth_token` inputs, or api.mistral.ai with the opt-in
-`mistral_api_key`) and the model list the tier table resolves (the `AI_AGENT_MODELS`
+`vibe_mistral_api_key`) and the model list the tier table resolves (the `AI_AGENT_MODELS`
 organization variable in the reusable workflows). Vibe reads no `.claude/skills/` from its working directory, so once the
 cortex checkout is cloned its prepare phase writes the absolute path of that folder into the
 template as `skill_paths`: a Vibe session then sees the cortex skills. The gateway check, the
@@ -124,7 +124,7 @@ reusable workflow.
 | `vibe_version` | no | `latest` | Version of the `mistral-vibe` package to install with `harness: vibe` (a pip version like `3.1.4`, or `latest`) |
 | `models_config` | no | `''` | The model policy of both harnesses, as one JSON object: a key per harness, each mapping the tiers `simple`, `standard` and `complex` to model names. The reusable workflows pass `inputs.models_config \|\| vars.AI_AGENT_MODELS`. Required with `harness: vibe`, which runs on a named model; with `harness: claude-code` empty leaves the installed CLI's own model aliases unset |
 | `complexity` | no | `standard` | The tier of the work this job runs: `simple`, `standard` or `complex`. The step "Resolve the models" maps it through `models_config` to the job's `AGENT_MODEL`, and the tiers of the `claude-code` section fill its three model aliases, so the CLI's internal routing follows the same policy |
-| `mistral_api_key` | no | `''` | Opt-in, `harness: vibe` only. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way `claude_code_oauth_token` short-circuits the gateway for Claude Code |
+| `vibe_mistral_api_key` | no | `''` | Opt-in. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way `claude_code_oauth_token` short-circuits the gateway for Claude Code |
 | `claude_code_oauth_token` | no | `''` | Opt-in. A Claude subscription OAuth token from `claude setup-token`. When set, Claude Code talks to Anthropic with it and the two gateway inputs below are ignored. Every reusable workflow passes `secrets.CLAUDE_CODE_OAUTH_TOKEN`, so a repository opts in by holding that secret — see [Using a subscription token instead of the gateway](#using-a-subscription-token-instead-of-the-gateway) |
 | `anthropic_base_url` | yes\* | — | Base URL of the Anthropic-compatible gateway (LiteLLM) |
 | `anthropic_auth_token` | yes\* | — | Auth token for the gateway. Each duty passes **its own** key — see [Gateway keys are per duty](#gateway-keys-are-per-duty) |
@@ -158,7 +158,7 @@ each request to the duty that made it:
 A new duty gets a new key; it does not borrow one of these. An absent or wrong key fails at the
 gateway smoke test below, before any agent starts, so the job says so instead of half-running.
 
-\* Required unless the opt-in credential of the harness (`claude_code_oauth_token` or `mistral_api_key`) is set. With neither credential the step fails at once, and says so.
+\* Required unless the opt-in credential of the harness (`claude_code_oauth_token` or `vibe_mistral_api_key`) is set. With neither credential the step fails at once, and says so.
 
 ## Using a subscription token instead of the gateway
 

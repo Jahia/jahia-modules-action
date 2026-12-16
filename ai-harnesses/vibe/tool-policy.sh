@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The tool policy of one Vibe run as a TOML fragment on stdout, translated from the tool rules of
-# Claude Code that a caller passes as INPUT_ALLOWED_TOOLS and INPUT_DISALLOWED_TOOLS. ../README.md
+# Claude Code that a caller passes as INPUT_CLAUDE_CODE_ALLOWED_TOOLS and
+# INPUT_CLAUDE_CODE_DISALLOWED_TOOLS. ../README.md
 # states the contract and the table of the translation. A rule with no Vibe counterpart prints its
 # reason on stderr and exits 1: a failed step beats a policy weaker than the one asked for.
 set -eo pipefail
 
-ALLOWED="${INPUT_ALLOWED_TOOLS:-}"
-DISALLOWED="${INPUT_DISALLOWED_TOOLS:-}"
+ALLOWED="${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}"
+DISALLOWED="${INPUT_CLAUDE_CODE_DISALLOWED_TOOLS:-}"
 
 # Tools Claude Code never asks about. Vibe runs them without asking too, so an allow rule on one
 # needs no counterpart. Read is not here: its path rules take the path branch below.

@@ -74,8 +74,8 @@ artifacts. `src/build-prompt.py` writes the call, and states the allowlist to th
 | `CORTEX_PATH` | The cortex checkout, which is the working directory of the agent. |
 | `CHECKOUT` | The checkout of the pull request under `sources/` of the cortex checkout. An empty value adds no git rule. |
 | `REVIEWED_SHA` | The head of the pull request that the review reads. |
-| `ALLOWED_TOOLS` | The input `allowed_tools`, to which the script adds the allow rules that name a path of the run. |
-| `DISALLOWED_TOOLS` | The input `disallowed_tools`, to which the script adds the deny rules that name a path of the run. |
+| `ALLOWED_TOOLS` | The input `claude_code_allowed_tools`, to which the script adds the allow rules that name a path of the run. |
+| `DISALLOWED_TOOLS` | The input `claude_code_disallowed_tools`, to which the script adds the deny rules that name a path of the run. |
 
 The review file is a versioned contract, which `.claude/skills/pr-review/assets/ci-review.md` of
 Cortex states. Its field `contract` names the version, and `src/submit-review.py` refuses a version
@@ -183,8 +183,9 @@ files rather than spending its budget gathering them.
 | `post_review` | no | `true` | `false` = review mode: store the would-be review in `logs_dir/reviews` instead of submitting |
 | `job_timeout_minutes` | no | `75` | The calling job's `timeout-minutes`; the agent's own budget is this minus a 5-minute reserve (see [Timeouts](#timeouts)) |
 | `prefetch_checkout` | no | `true` | Also check the PR head out for the agent; `false` reviews from the diff alone |
-| `allowed_tools` | no | see `action.yml` | Claude Code `--allowedTools` value |
-| `disallowed_tools` | no | see `action.yml` | Claude Code `--disallowedTools` value (a deny rule beats an allow rule) |
+| `claude_code_debug` | no | `false` | Runs the Claude Code CLI with `--debug-file`, into `logs_dir/review.debug.log` |
+| `claude_code_allowed_tools` | no | see `action.yml` | Claude Code `--allowedTools` value |
+| `claude_code_disallowed_tools` | no | see `action.yml` | Claude Code `--disallowedTools` value (a deny rule beats an allow rule) |
 
 ## The pre-fetched context
 
@@ -239,7 +240,7 @@ Three things make this the prep step's job rather than the agent's:
   named under "Not available" in the index — so the agent reads the gap instead of chasing it.
 
 The system prompt that states the tool surface is rendered by `src/build-prompt.py` from the very
-`allowed_tools`/`disallowed_tools` strings passed to the CLI, so the agent is told what it
+`claude_code_allowed_tools`/`claude_code_disallowed_tools` strings passed to the CLI, so the agent is told what it
 may run and the two cannot drift apart. That matters because the agent works from inside
 cortex, whose `CLAUDE.md` mandates routes the allowlist has to agree with: each read is
 allowed under both spellings (`gh pr view` and `tools/gh-wrapper/bin/gh-wrapper pr view`),

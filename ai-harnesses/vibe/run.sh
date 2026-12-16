@@ -19,11 +19,11 @@ cp -R "$VIBE_HOME_TEMPLATE/." "$RUN_HOME/"
 # The tool policy: the vibe_tool_permissions fragment alone when given, since both it and the
 # translation would declare the same tables twice; else the translation of the Claude Code rules.
 if [ -n "${INPUT_VIBE_TOOL_PERMISSIONS:-}" ]; then
-  if [ -n "${INPUT_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_DISALLOWED_TOOLS:-}" ]; then
-    job_log "::notice title=Claude Code tool rules left out::vibe_tool_permissions is set and is the whole tool policy of the run, so allowed_tools and disallowed_tools are ignored"
+  if [ -n "${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_CLAUDE_CODE_DISALLOWED_TOOLS:-}" ]; then
+    job_log "::notice title=Claude Code tool rules left out::vibe_tool_permissions is set and is the whole tool policy of the run, so the claude_code_allowed_tools and claude_code_disallowed_tools rules are ignored"
   fi
   printf '\n%s\n' "$INPUT_VIBE_TOOL_PERMISSIONS" >> "$RUN_HOME/config.toml"
-elif [ -n "${INPUT_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_DISALLOWED_TOOLS:-}" ]; then
+elif [ -n "${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_CLAUDE_CODE_DISALLOWED_TOOLS:-}" ]; then
   # The translator prints nothing on stdout and its reason on stderr when it refuses a rule.
   if ! TOOL_POLICY=$(bash "$(dirname "${BASH_SOURCE[0]}")/tool-policy.sh" 2>&1); then
     printf '%s\n' "$TOOL_POLICY" >&2

@@ -134,7 +134,7 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn('inside the cortex checkout', raised.exception.stderr)
 
     def test_the_default_deny_list_of_the_action_carries_no_relative_edit_rule(self):
-        default = read_action_default('disallowed_tools')
+        default = read_action_default('claude_code_disallowed_tools')
         self.assertTrue(default.startswith('Edit,'))
         self.assertNotIn('Edit(./**)', default)
 
@@ -216,8 +216,8 @@ class BuildPromptTest(unittest.TestCase):
                 self.assertTrue(any(matches(rule, f'git -C {checkout} {escape}') for rule in denied))
 
     def test_the_default_lists_of_the_action_allow_each_plain_read(self):
-        checkout, allowed, denied, _ = self.run_at_checkout(read_action_default('allowed_tools'),
-                                                            read_action_default('disallowed_tools'))
+        checkout, allowed, denied, _ = self.run_at_checkout(read_action_default('claude_code_allowed_tools'),
+                                                            read_action_default('claude_code_disallowed_tools'))
         allowed, denied = select_bash_rules(allowed), select_bash_rules(denied)
         for read in ('log --oneline -5', 'grep -n foo', 'diff origin/main...HEAD', 'blame README.md', 'show HEAD:a.md'):
             with self.subTest(read=read):
@@ -226,8 +226,8 @@ class BuildPromptTest(unittest.TestCase):
                 self.assertFalse(any(matches(rule, command) for rule in denied))
 
     def test_the_default_allow_list_of_the_action_admits_no_global_option(self):
-        checkout, allowed, _, _ = self.run_at_checkout(read_action_default('allowed_tools'),
-                                                       read_action_default('disallowed_tools'))
+        checkout, allowed, _, _ = self.run_at_checkout(read_action_default('claude_code_allowed_tools'),
+                                                       read_action_default('claude_code_disallowed_tools'))
         allowed = select_bash_rules(allowed)
         options = ('-c core.fsmonitor=sh diff HEAD', '--config-env=core.pager=X log -1', '--exec-path=/tmp show HEAD')
         for option in options:
@@ -361,7 +361,7 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn('The clone is blobless', surface)
 
     def test_the_surface_names_the_words_that_the_deny_list_refuses_in_a_git_read(self):
-        _, _, _, surface = self.run_at_checkout('Read', read_action_default('disallowed_tools'))
+        _, _, _, surface = self.run_at_checkout('Read', read_action_default('claude_code_disallowed_tools'))
         self.assertIn('so search such a word with Grep: `push`, `commit`, `switch`, `checkout`, `reset`, `remote`.',
                       surface)
         _, _, _, surface = self.run_at_checkout('Read', 'Edit')
@@ -397,18 +397,18 @@ class BuildPromptTest(unittest.TestCase):
         self.assertTrue(matches('Bash(git -C * log *)', 'git -C /work/example log -1'))
 
     def test_the_default_lists_of_the_action_mix_no_wildcard_with_the_trailing_prefix(self):
-        for name in ('allowed_tools', 'disallowed_tools'):
+        for name in ('claude_code_allowed_tools', 'claude_code_disallowed_tools'):
             self.assertEqual(re.findall(r'Bash\([^)]*\*[^)]*:\*\)', read_action_default(name)), [], name)
 
     def test_the_default_deny_list_of_the_action_denies_each_git_write_in_a_directory(self):
-        denied = read_action_default('disallowed_tools').split(',')
+        denied = read_action_default('claude_code_disallowed_tools').split(',')
         for write in ('push', 'commit', 'switch', 'checkout', 'reset', 'remote'):
             with self.subTest(write=write):
                 self.assertIn(f'Bash(git -C * {write} *)', denied)
                 self.assertIn(f'Bash(git -C * {write})', denied)
 
     def test_the_default_allow_list_of_the_action_grants_each_verb_of_pr_review(self):
-        allowed = read_action_default('allowed_tools').split(',')
+        allowed = read_action_default('claude_code_allowed_tools').split(',')
         for verb in ('lenses', 'number-lines', 'render', 'record'):
             self.assertIn(f'Bash(tools/pr-review/bin/pr-review {verb}:*)', allowed)
 

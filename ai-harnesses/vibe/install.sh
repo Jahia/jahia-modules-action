@@ -48,11 +48,11 @@ UV_TOOL_BIN_DIR="$HOME/.local/bin" uv tool install --force --python 3.12 "$SPEC"
 echo "::endgroup::"
 echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-MISTRAL_KEY="${INPUT_MISTRAL_API_KEY:-}"
+MISTRAL_KEY="${INPUT_VIBE_MISTRAL_API_KEY:-}"
 if [ -n "$MISTRAL_KEY" ]; then
   case "$MISTRAL_KEY" in
     *$'\n'*|*$'\r'*)
-      echo "::error::mistral_api_key holds a line break, so it cannot be a key"
+      echo "::error::vibe_mistral_api_key holds a line break, so it cannot be a key"
       exit 1 ;;
   esac
   echo "::add-mask::$MISTRAL_KEY"
@@ -62,10 +62,10 @@ if [ -n "$MISTRAL_KEY" ]; then
   KEY_VAR="MISTRAL_API_KEY"
   BACKEND="mistral"
   USES_GATEWAY=false
-  echo "::notice title=Vibe credentials::Vibe uses the mistral_api_key of this repository and talks to api.mistral.ai directly. The LiteLLM gateway is not used."
+  echo "::notice title=Vibe credentials::Vibe uses the vibe_mistral_api_key of this repository and talks to api.mistral.ai directly. The LiteLLM gateway is not used."
 else
   if [ -z "${INPUT_ANTHROPIC_BASE_URL:-}" ] || [ -z "${INPUT_ANTHROPIC_AUTH_TOKEN:-}" ]; then
-    echo "::error::No Vibe credentials: set mistral_api_key, or both anthropic_base_url and anthropic_auth_token"
+    echo "::error::No Vibe credentials: set vibe_mistral_api_key, or both anthropic_base_url and anthropic_auth_token"
     exit 1
   fi
   echo "VIBE_API_KEY=$INPUT_ANTHROPIC_AUTH_TOKEN" >> "$GITHUB_ENV"

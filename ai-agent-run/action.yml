@@ -10,17 +10,6 @@ inputs:
     description: 'Path of a file holding the request, absolute or relative to the workspace. The file form spares the caller the YAML quoting of a long prompt. Exactly one of prompt and prompt_file must be set.'
     required: false
     default: ''
-  allowed_tools:
-    description: 'Harness "claude-code": the --allowedTools value, everything the agent may use, named explicitly. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Write(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. Harness "vibe": translated into the tool policy of the run (see the README); a rule the translation cannot hold fails the step with an error naming it.'
-    required: true
-  disallowed_tools:
-    description: 'Harness "claude-code": the --disallowedTools value. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag. Harness "vibe": translated the same way.'
-    required: false
-    default: ''
-  vibe_tool_permissions:
-    description: 'Harness "vibe": the tool policy of the run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist and denylist keys. When set, it replaces the translation of allowed_tools and disallowed_tools, and a notice says so: use it for a rule that translation cannot hold. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
-    required: false
-    default: ''
   model:
     description: 'Escape hatch: one model name, passed to the CLI as --model verbatim, for an experiment or a benchmark that must pin it. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable — name the tier there, not the model here, so the model names can evolve in the AI_AGENT_MODELS variable while the calling workflow stays unchanged.'
     required: false
@@ -29,12 +18,8 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup). The agent starts there, so cortex''s skills and instructions auto-load on a harness that reads them.'
     required: true
   log_dir:
-    description: 'Directory for the run logs: the prompt (agent.prompt.md), the stream (agent.stream.jsonl), the stderr log (agent.stderr.log) and the files the harness adds. Created if missing — upload it as an artifact. Claude Code gets it as --add-dir, so a Write/Edit rule of allowed_tools can point the agent''s result files at it.'
+    description: 'Directory for the run logs: the prompt (agent.prompt.md), the stream (agent.stream.jsonl), the stderr log (agent.stderr.log) and the files the harness adds. Created if missing — upload it as an artifact. Claude Code gets it as --add-dir, so a write rule of claude_code_allowed_tools can point the agent''s result files at it.'
     required: true
-  permission_mode:
-    description: 'Harness "claude-code": the --permission-mode value. A headless run keeps dontAsk: nobody is there to answer a prompt.'
-    required: false
-    default: 'dontAsk'
   job_timeout_minutes:
     description: 'The timeout-minutes of the job running this action. When set, the agent is stopped a few minutes BEFORE it, by this action, so the stream and the logs survive and the caller''s artifact upload still runs — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators. Empty runs the agent with no budget of its own.'
     required: false
@@ -43,10 +28,27 @@ inputs:
     description: 'Print one line per stream event to the job log while the agent runs, through the progress filter of the harness. Tool results are never printed, so what the agent reads back stays out of the job log. false keeps the step quiet; either way the full stream lands in log_dir.'
     required: false
     default: 'true'
-  debug:
-    description: 'Harness "claude-code": run the CLI with --debug-file, so its debug log lands in agent.debug.log inside log_dir.'
+  # Claude Code
+  claude_code_allowed_tools:
+    description: 'Claude Code --allowedTools value: the tool rules of the run, in the rule syntax of Claude Code. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Write(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. A Vibe run translates these rules into its own tool policy (see the README of ai-agent-run); a rule the translation cannot hold fails the step with an error naming it.'
+    required: true
+  claude_code_disallowed_tools:
+    description: 'Claude Code --disallowedTools value: the deny rules of the run, in the rule syntax of Claude Code. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag. A Vibe run translates these rules the same way.'
+    required: false
+    default: ''
+  claude_code_permission_mode:
+    description: 'Claude Code --permission-mode value. A headless run keeps dontAsk: nobody is there to answer a prompt.'
+    required: false
+    default: 'dontAsk'
+  claude_code_debug:
+    description: 'Run Claude Code with --debug-file, so its debug log lands in agent.debug.log inside log_dir.'
     required: false
     default: 'false'
+  # Vibe
+  vibe_tool_permissions:
+    description: 'The tool policy of a Vibe run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist and denylist keys. When set, it replaces the translation of the Claude Code tool rules, and a notice says so: use it for a rule that translation cannot hold. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
+    required: false
+    default: ''
 
 outputs:
   stream_file:
@@ -130,10 +132,10 @@ runs:
         # The pinned model wins over the tier-resolved one of the job environment.
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         PROGRESS: ${{ inputs.progress }}
-        INPUT_ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
-        INPUT_DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}
-        INPUT_PERMISSION_MODE: ${{ inputs.permission_mode }}
-        INPUT_DEBUG: ${{ inputs.debug }}
+        INPUT_CLAUDE_CODE_ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools }}
+        INPUT_CLAUDE_CODE_DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools }}
+        INPUT_CLAUDE_CODE_PERMISSION_MODE: ${{ inputs.claude_code_permission_mode }}
+        INPUT_CLAUDE_CODE_DEBUG: ${{ inputs.claude_code_debug }}
         INPUT_VIBE_TOOL_PERMISSIONS: ${{ inputs.vibe_tool_permissions }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"

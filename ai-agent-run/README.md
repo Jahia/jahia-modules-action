@@ -59,8 +59,8 @@ vibe --prompt-file "$LOG_DIR/agent.prompt.md" --output streaming \
   --output-dir "$LOG_DIR" --trust [--time-limit …] [--model …]
 ```
 
-Vibe takes no tool rule on the command line, so `run.sh` translates `allowed_tools` and
-`disallowed_tools` into a TOML fragment ([table below](#tool-rules-on-vibe)) and appends it to
+Vibe takes no tool rule on the command line, so `run.sh` translates the Claude Code tool rules
+(`claude_code_allowed_tools` and `claude_code_disallowed_tools`) into a TOML fragment ([table below](#tool-rules-on-vibe)) and appends it to
 the `config.toml` of a fresh copy of the `VIBE_HOME` template `ai-agent-setup` wrote. A rule
 the translation cannot hold fails the step with an error naming it, rather than run with a
 weaker policy than the one asked for. `vibe_tool_permissions` replaces the translation outright
@@ -117,16 +117,18 @@ nothing here.
 |---|---|---|---|
 | `prompt` | one of the two | `''` | The request given to the agent |
 | `prompt_file` | one of the two | `''` | Path of a file holding the request (absolute, or relative to the workspace); spares the YAML quoting of a long prompt |
-| `allowed_tools` | yes | — | Claude Code: the `--allowedTools` value, everything the agent may use, named explicitly. Vibe: translated into the tool policy of the run ([Tool rules on Vibe](#tool-rules-on-vibe)) |
-| `disallowed_tools` | no | `''` | Claude Code: the `--disallowedTools` value; a deny rule beats an allow rule, a cloned repository's own settings included. Vibe: translated the same way |
-| `vibe_tool_permissions` | no | `''` | Vibe: the tool policy of the run, a TOML fragment (`[tools.bash]`, `[tools.write_file]`, `[tools.edit]` tables) appended to the run's `config.toml` in place of the translation of the two inputs above; for a rule the translation cannot hold |
 | `model` | no | `''` | Escape hatch: one model name passed to the CLI as `--model` verbatim, for an experiment that must pin it. Empty (the normal case) runs the model of the job's complexity tier: `ai-agent-setup` resolved it from `models_config` into the `AGENT_MODEL` environment variable — name the tier there, not the model here |
 | `cortex_path` | yes | — | Absolute path of the cortex checkout, from `ai-agent-setup`'s `cortex_path` output |
 | `log_dir` | yes | — | Directory for `agent.prompt.md`, `agent.stream.jsonl`, `agent.stderr.log` (created, passed as `--add-dir`) — upload it as an artifact |
-| `permission_mode` | no | `dontAsk` | Claude Code: the `--permission-mode` value; headless runs keep `dontAsk` |
 | `job_timeout_minutes` | no | `''` | The calling job's `timeout-minutes`, unchanged; see [Timeout](#timeout) |
 | `progress` | no | `true` | One line per stream event in the job log while the agent runs; tool results stay out. `false` keeps the step quiet |
-| `debug` | no | `false` | Claude Code: adds `--debug-file`, so the debug log lands in `log_dir/agent.debug.log` |
+| **Claude Code** | | | |
+| `claude_code_allowed_tools` | yes | — | The `--allowedTools` value: the tool rules of the run, in the rule syntax of Claude Code. A Vibe run translates them into its own tool policy ([Tool rules on Vibe](#tool-rules-on-vibe)) |
+| `claude_code_disallowed_tools` | no | `''` | The `--disallowedTools` value: the deny rules of the run, in the rule syntax of Claude Code; a deny rule beats an allow rule, a cloned repository's own settings included. A Vibe run translates them the same way |
+| `claude_code_permission_mode` | no | `dontAsk` | The `--permission-mode` value; headless runs keep `dontAsk` |
+| `claude_code_debug` | no | `false` | Adds `--debug-file`, so the debug log lands in `log_dir/agent.debug.log` |
+| **Vibe** | | | |
+| `vibe_tool_permissions` | no | `''` | The tool policy of the run, a TOML fragment (`[tools.bash]`, `[tools.write_file]`, `[tools.edit]` tables) appended to the run's `config.toml` in place of the translation of the Claude Code tool rules; for a rule the translation cannot hold |
 
 ## Outputs
 
@@ -152,7 +154,7 @@ jobs:
         with:
           prompt_file: .github/prompts/my-duty.md
           # runner.temp is absolute: the single leading / renders the // of an absolute rule.
-          allowed_tools: 'Skill,Read,Grep,Write(/${{ runner.temp }}/my-duty-logs/**)'
+          claude_code_allowed_tools: 'Skill,Read,Grep,Write(/${{ runner.temp }}/my-duty-logs/**)'
           model: sonnet
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/my-duty-logs

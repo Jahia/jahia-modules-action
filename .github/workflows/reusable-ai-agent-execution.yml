@@ -47,11 +47,6 @@ on:
         type: string
         required: false
         default: "standard"
-      vibe_tool_permissions:
-        description: "With harness vibe: a TOML fragment of Vibe tool permissions that is the whole tool policy of the session — the tool rules of the issue agent do not translate (several hold a * in the middle, which the translator refuses), so a vibe session needs this and fails loudly without it."
-        type: string
-        required: false
-        default: ""
       models_config:
         description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
         type: string
@@ -62,6 +57,12 @@ on:
         type: string
         required: false
         default: "litellm-prod.int.jahia.com"
+      # Vibe
+      vibe_tool_permissions:
+        description: "With harness vibe: a TOML fragment of Vibe tool permissions that is the whole tool policy of the session — the tool rules of the issue agent do not translate (several hold a * in the middle, which the translator refuses), so a vibe session needs this and fails loudly without it."
+        type: string
+        required: false
+        default: ""
 
 jobs:
   plan:
@@ -211,7 +212,7 @@ jobs:
           # The action stops the agent a few minutes before this budget is up, so the
           # artifact uploads below still run with time to spare.
           job_timeout_minutes: ${{ needs.plan.outputs.timeout_minutes }}
-          debug: ${{ needs.plan.outputs.debug }}
+          claude_code_debug: ${{ needs.plan.outputs.debug }}
           jahia_artifacts_url: ${{ steps.session.outputs.artifacts_url }}
           jahia_artifacts_expiry: ${{ steps.session.outputs.artifacts_expiry }}
 
@@ -345,7 +346,7 @@ jobs:
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ needs.plan.outputs.model }}
           post_review: true
-          debug: ${{ needs.plan.outputs.debug }}
+          claude_code_debug: ${{ needs.plan.outputs.debug }}
           status_comment_marker: '<!-- Sticky Pull Request Commentai-pr-review-status -->'
           # The action stops the agent a few minutes before this budget is up, so the logs
           # artifact is still collected.

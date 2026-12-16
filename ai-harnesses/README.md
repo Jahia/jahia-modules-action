@@ -101,7 +101,7 @@ that uv fetches when the runner has none, so the install needs neither root nor 
 `config.toml` of its `VIBE_HOME`, not from the environment, so the same phase writes that file:
 
 - One provider: the OpenAI-compatible `/v1` route of the LiteLLM gateway, or api.mistral.ai with
-  the opt-in `mistral_api_key`.
+  the opt-in `vibe_mistral_api_key`.
 - One `[[models]]` block for each name of the model list `ai-agent-setup`'s "Resolve the
   models" step exported as `VIBE_ALLOWED_MODELS` (the unique models of the tier table), because
   Vibe runs only a model its `config.toml` declares. `active_model` is the model of the job's
@@ -114,8 +114,8 @@ Vibe writes its state back into the `config.toml` it runs with: a model change i
 edits tool lists. The file is therefore a **template**, exported as `VIBE_HOME_TEMPLATE`, and
 `run.sh` and `smoke.sh` each copy it to a fresh directory. `run.sh` appends the tool policy of the
 run to its copy: the `vibe_tool_permissions` fragment when given, else what
-[`tool-policy.sh`](vibe/tool-policy.sh) makes of the Claude Code rules `allowed_tools` and
-`disallowed_tools` (a helper the phase calls, not a phase; the
+[`tool-policy.sh`](vibe/tool-policy.sh) makes of the Claude Code rules `claude_code_allowed_tools`
+and `claude_code_disallowed_tools` (a helper the phase calls, not a phase; the
 [README of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) holds the table). It
 then passes `--time-limit` one minute below the budget, so Vibe closes the session itself before
 the action stops it.
