@@ -96,7 +96,7 @@ jobs:
       - name: Check the requester
         id: check
         if: steps.fork.outputs.skipped != 'true'
-        uses: ./ai-check-requester
+        uses: jahia/jahia-modules-action/ai-check-requester@feat/ai-harness-selection
 
       # mention: trigger filter and single-agent lock (one session per thread at a time).
       # 75 min is the session timeout the triage grants by default, which also sizes the
@@ -104,7 +104,7 @@ jobs:
       - name: Check an agent session is owed
         id: mention
         if: steps.check.outputs.allowed == 'true' && steps.map.outputs.trigger == 'mention'
-        uses: ./ai-issue-agent/check-request
+        uses: jahia/jahia-modules-action/ai-issue-agent/check-request@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           issue_number: ${{ github.event.issue.number }}
@@ -115,7 +115,7 @@ jobs:
       - name: Check the review request is pending
         id: review
         if: steps.check.outputs.allowed == 'true' && steps.map.outputs.trigger == 'review'
-        uses: ./ai-pr-review/check-request
+        uses: jahia/jahia-modules-action/ai-pr-review/check-request@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           pr_number: ${{ github.event.pull_request.number }}
@@ -168,7 +168,7 @@ jobs:
         run: echo "started_epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
 
       - name: Open the mTLS tunnel to internal Jahia services
-        uses: ./mtls-tunnel
+        uses: jahia/jahia-modules-action/mtls-tunnel@feat/ai-harness-selection
         with:
           hosts: litellm-prod.int.jahia.com
           ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
@@ -184,7 +184,7 @@ jobs:
       # CLI.
       - name: Set up Claude Code and the cortex harness
         id: setup
-        uses: ./ai-agent-setup
+        uses: jahia/jahia-modules-action/ai-agent-setup@feat/ai-harness-selection
         with:
           claude_code_version: stable
           reuse_installed_claude_code: "true"
@@ -204,7 +204,7 @@ jobs:
       # stale-lock rule was given. It is the most the triage may grant a session.
       - name: Decide how the session runs, and dispatch it
         id: dispatch
-        uses: ./ai-issue-agent/triage-dispatch
+        uses: jahia/jahia-modules-action/ai-issue-agent/triage-dispatch@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
@@ -220,7 +220,7 @@ jobs:
       # session is discarded with it, and only the decision reason reaches the step summary.
       - name: Upload the triage logs to GitHub
         if: always() && steps.dispatch.outcome != 'skipped'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "github"
           name: ai-triage-logs
@@ -229,7 +229,7 @@ jobs:
 
       - name: Upload the triage logs to Jahia servers
         if: always() && steps.dispatch.outcome != 'skipped'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "jahia"
           name: ai-triage-logs
@@ -269,7 +269,7 @@ jobs:
 
       - name: Finalize the refused request — release the lock, settle the ledger
         if: steps.dispatch.outputs.refused == 'true' && needs.gate.outputs.trigger == 'mention'
-        uses: ./ai-issue-agent/finalize
+        uses: jahia/jahia-modules-action/ai-issue-agent/finalize@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           issue_number: ${{ github.event.issue.number }}
@@ -323,7 +323,7 @@ jobs:
           && needs.gate.outputs.trigger == 'mention'
           && steps.dispatch.outputs.refused != 'true'
           && steps.dispatch.outputs.dispatched != 'true' }}
-        uses: ./ai-issue-agent/finalize
+        uses: jahia/jahia-modules-action/ai-issue-agent/finalize@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           issue_number: ${{ github.event.issue.number }}

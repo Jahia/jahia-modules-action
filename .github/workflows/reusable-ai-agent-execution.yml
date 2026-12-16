@@ -101,7 +101,7 @@ jobs:
       # output is read as an expression later on.
       - name: Validate the payload and expose its fields
         id: parse
-        uses: ./ai-issue-agent/parse-dispatch
+        uses: jahia/jahia-modules-action/ai-issue-agent/parse-dispatch@feat/ai-harness-selection
         with:
           payload: ${{ inputs.payload }}
           prompt: ${{ inputs.prompt }}
@@ -156,7 +156,7 @@ jobs:
           echo "artifacts_url=https://qa.jahia.com/artifacts-ci/${ARTIFACTS_NAME}/" >> "$GITHUB_OUTPUT"
 
       - name: Open the mTLS tunnel to internal Jahia services
-        uses: ./mtls-tunnel
+        uses: jahia/jahia-modules-action/mtls-tunnel@feat/ai-harness-selection
         with:
           hosts: ${{ inputs.tunnel_hosts }}
           ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
@@ -169,7 +169,7 @@ jobs:
 
       - name: Set up the agent harness and the cortex checkout
         id: setup
-        uses: ./ai-agent-setup
+        uses: jahia/jahia-modules-action/ai-agent-setup@feat/ai-harness-selection
         with:
           harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ needs.plan.outputs.claude_code_version }}
@@ -186,7 +186,7 @@ jobs:
 
       - name: Run the agent session
         id: run
-        uses: ./ai-issue-agent/run
+        uses: jahia/jahia-modules-action/ai-issue-agent/run@feat/ai-harness-selection
         with:
           issue_url: ${{ needs.plan.outputs.issue_url }}
           target: ${{ needs.plan.outputs.origin_target }}
@@ -210,7 +210,7 @@ jobs:
       # reports the failure counts a 429 there.
       - name: Upload setup logs to GitHub
         if: always() && steps.setup.outcome == 'failure'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "github"
           name: ai-agent-setup-logs
@@ -220,7 +220,7 @@ jobs:
       # outcome != 'skipped': no logs exist when an earlier step already failed
       - name: Upload session logs to GitHub
         if: always() && steps.run.outcome != 'skipped'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "github"
           name: ai-issue-agent-logs
@@ -229,7 +229,7 @@ jobs:
 
       - name: Upload session logs to Jahia servers
         if: always() && steps.run.outcome != 'skipped'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "jahia"
           name: ${{ steps.session.outputs.artifacts_name }}
@@ -241,7 +241,7 @@ jobs:
       # The thread is the ORIGIN one, and the session entry is the guard's: guard_run_id.
       - name: Finalize the session — release the lock, settle the ledger
         if: always()
-        uses: ./ai-issue-agent/finalize
+        uses: jahia/jahia-modules-action/ai-issue-agent/finalize@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           repository: ${{ needs.plan.outputs.origin_repository }}
@@ -277,7 +277,7 @@ jobs:
       # `success()`, because an `if` of its own discards that default.
       - name: Check the review request is still pending
         id: pending
-        uses: ./ai-pr-review/check-request
+        uses: jahia/jahia-modules-action/ai-pr-review/check-request@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           pr_number: ${{ needs.plan.outputs.origin_number }}
@@ -286,7 +286,7 @@ jobs:
 
       - name: Open the mTLS tunnel to internal Jahia services
         if: success() && steps.pending.outputs.eligible == 'true'
-        uses: ./mtls-tunnel
+        uses: jahia/jahia-modules-action/mtls-tunnel@feat/ai-harness-selection
         with:
           hosts: ${{ inputs.tunnel_hosts }}
           ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
@@ -300,7 +300,7 @@ jobs:
       - name: Set up the agent harness and the cortex checkout
         if: success() && steps.pending.outputs.eligible == 'true'
         id: setup
-        uses: ./ai-agent-setup
+        uses: jahia/jahia-modules-action/ai-agent-setup@feat/ai-harness-selection
         with:
           harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ needs.plan.outputs.claude_code_version }}
@@ -329,7 +329,7 @@ jobs:
       - name: Review the pull request
         if: success() && steps.pending.outputs.eligible == 'true'
         id: review
-        uses: ./ai-pr-review
+        uses: jahia/jahia-modules-action/ai-pr-review@feat/ai-harness-selection
         with:
           pr_url: ${{ needs.plan.outputs.issue_url }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -346,7 +346,7 @@ jobs:
       # reports the failure counts a 429 there.
       - name: Upload setup logs to GitHub
         if: always() && steps.setup.outcome == 'failure'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "github"
           name: ai-agent-setup-logs
@@ -356,7 +356,7 @@ jobs:
       # outcome != 'skipped': no logs exist when an earlier step already failed
       - name: Upload review logs to GitHub
         if: always() && steps.review.outcome != 'skipped'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "github"
           name: ai-pr-review-logs
@@ -365,7 +365,7 @@ jobs:
 
       - name: Upload review logs to Jahia servers
         if: always() && steps.review.outcome != 'skipped'
-        uses: ./upload-artifact
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "jahia"
           name: ai-pr-review-logs
@@ -395,7 +395,7 @@ jobs:
       contents: read
     steps:
       - name: Write the failure on the task comment
-        uses: ./ai-agent-failure-note
+        uses: jahia/jahia-modules-action/ai-agent-failure-note@feat/ai-harness-selection
         with:
           kind: session
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -417,7 +417,7 @@ jobs:
       contents: read
     steps:
       - name: Withdraw the review request and write the failure on the status comment
-        uses: ./ai-agent-failure-note
+        uses: jahia/jahia-modules-action/ai-agent-failure-note@feat/ai-harness-selection
         with:
           kind: review
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
