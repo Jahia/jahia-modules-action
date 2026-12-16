@@ -31,6 +31,7 @@ describe('validatePayload, accepted payloads', () => {
       runs_on: '["self-hosted","default"]',
       timeout_minutes: '65',
       model: 'opus',
+      model_complexity: '',
       issue_url: 'https://github.com/Jahia/sandbox/issues/12',
       origin_repository: 'Jahia/sandbox',
       origin_number: '12',
@@ -71,7 +72,7 @@ describe('validatePayload, accepted payloads', () => {
   it('passes explicit fields through', () => {
     const outputs = run(
       valid({
-        model: 'sonnet',
+        model_complexity: 'standard',
         session_index: 3,
         guard_run_id: 123456,
         cortex_ref: 'feat/x',
@@ -82,7 +83,8 @@ describe('validatePayload, accepted payloads', () => {
       }),
     )
     expect(outputs).toMatchObject({
-      model: 'sonnet',
+      model: '',
+      model_complexity: 'standard',
       session_index: '3',
       guard_run_id: '123456',
       cortex_ref: 'feat/x',
@@ -125,8 +127,9 @@ describe('validatePayload, refused payloads', () => {
     refuses('null', 'must be a JSON object')
   })
 
-  it('refuses an unsupported version', () => {
-    refuses(valid({ version: 2 }), 'version must be an integer from 1 to 1')
+  it('accepts the payload of version 2 and refuses any other version', () => {
+    expect(() => run(valid({ version: 2 }))).not.toThrow()
+    refuses(valid({ version: 3 }), 'version must be an integer from 1 to 2')
   })
 
   it('refuses a timeout outside 6 to 360', () => {
@@ -203,6 +206,26 @@ describe('validatePayload, refused payloads', () => {
     refuses(valid({ model: 7 }), 'model must be a string matching')
   })
 
+  it.each(['medium', 'opus', 'haiku'])(
+    'refuses the complexity %p, which is not one of the three',
+    (bad) => {
+      refuses(
+        valid({ model_complexity: bad }),
+        'model_complexity must be simple, standard or complex',
+      )
+    },
+  )
+
+  it.each([7, null, true, ['simple']])(
+    'refuses the complexity %p, which is not a string',
+    (bad) => {
+      refuses(
+        valid({ model_complexity: bad }),
+        'model_complexity must be simple, standard or complex',
+      )
+    },
+  )
+
   it.each(['debug', 'skip_smoke_tests', 'reuse_claude_code'])(
     'requires %s to be a boolean',
     (name) => {
@@ -237,10 +260,28 @@ describe('isDispatchPayloadError', () => {
 
 describe('renderSummary', () => {
   it('lists the decision of the dispatch', () => {
-    const summary = renderSummary(run(valid()), 11)
+    const summary = renderSummary(run(valid({ model_complexity: 'complex' })), 11)
     expect(summary).toContain('### AI agent execution')
     expect(summary).toContain('| timeout_minutes | `65` |')
+    expect(summary).toContain('| model | `` |')
+    expect(summary).toContain('| model_complexity | `complex` |')
     expect(summary).toContain('| prompt length | 11 characters |')
+  })
+})
+
+describe('the model and the tier of the payload', () => {
+  it('names no model when the payload names a tier, which the setup resolves', () => {
+    expect(run(valid({ model_complexity: 'simple' }))).toMatchObject({
+      model: '',
+      model_complexity: 'simple',
+    })
+  })
+
+  it('keeps the model a version 1 payload names, which pins the session', () => {
+    expect(run(valid({ model: 'sonnet' }))).toMatchObject({
+      model: 'sonnet',
+      model_complexity: '',
+    })
   })
 })
 

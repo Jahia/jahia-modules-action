@@ -40,6 +40,18 @@ const readTrigger = (): Trigger => {
   return value
 }
 
+type Complexity = 'simple' | 'standard' | 'complex'
+
+const readComplexity = (): Complexity => {
+  const value = core.getInput('model_complexity') || 'complex'
+  if (value !== 'simple' && value !== 'standard' && value !== 'complex') {
+    throw new Error(
+      `model_complexity must be simple, standard or complex, got ${JSON.stringify(value)}`,
+    )
+  }
+  return value
+}
+
 const run = async (): Promise<void> => {
   core.setOutput('dispatched', 'false')
   core.setOutput('run_id', '')
@@ -118,7 +130,7 @@ const run = async (): Promise<void> => {
       guardRunId: Number(process.env.GITHUB_RUN_ID ?? '0'),
       sessionIndex: Number(core.getInput('session_index') || '1'),
       timeoutJobMinutes,
-      defaultModel: core.getInput('model') || 'opus',
+      defaultComplexity: readComplexity(),
       cortexRef: core.getInput('cortex_ref') || 'main',
       owner: process.env.GITHUB_REPOSITORY_OWNER ?? '',
       serverUrl: process.env.GITHUB_SERVER_URL ?? 'https://github.com',
@@ -140,11 +152,11 @@ const run = async (): Promise<void> => {
     core.setOutput('source', plan.source)
     core.setOutput('runner', runner)
     core.setOutput('timeout_minutes', String(plan.payload.timeout_minutes))
-    core.setOutput('model', String(plan.payload.model))
+    core.setOutput('model_complexity', String(plan.payload.model_complexity))
     core.setOutput('triage_seconds', String(triageSeconds))
     const where = dispatched.url === '' ? '' : `: run ${dispatched.id}, ${dispatched.url}`
     core.notice(
-      `Dispatched ${workflow} on ${runner}, ${String(plan.payload.timeout_minutes)} min, ${String(plan.payload.model)} (${plan.source})${where}`,
+      `Dispatched ${workflow} on ${runner}, ${String(plan.payload.timeout_minutes)} min, ${String(plan.payload.model_complexity)} complexity (${plan.source})${where}`,
     )
 
     try {
@@ -154,7 +166,7 @@ const run = async (): Promise<void> => {
         note: plan.note === '' ? '(none)' : plan.note,
         runner: `\`${runner}\``,
         timeout_minutes: `\`${String(plan.payload.timeout_minutes)}\``,
-        model: `\`${String(plan.payload.model)}\``,
+        model_complexity: `\`${String(plan.payload.model_complexity)}\``,
         persona: `\`${decision?.persona ?? 'none'}\``,
         decided_execution_repo: `\`${decision?.execution_repo ?? 'none'}\``,
         reason: decision?.reason ?? 'none',

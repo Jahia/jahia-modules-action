@@ -151,7 +151,7 @@ that `origin` names, which can be another repository of the same organization. T
 task of the session, and the thread is its context. A persona named in the prompt is a hint:
 the session reads the whole thread and may choose another profile.
 
-The payload, version 1. Only `origin` is required.
+The payload, version 2. Only `origin` is required.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -159,7 +159,7 @@ The payload, version 1. Only `origin` is required.
 | `trigger` | `mention` or `review` | `mention` | The path that raised the request, which picks the job that runs: the agent session or the AI review. The validator still accepts `summary`, the retired TL;DR value, and such a payload runs nothing past `plan`. |
 | `runner` | string | `default` | A flavour of [the runner list](#runner-flavours), whose labels become `runs-on` of the `agent` job. Any other value fails the `plan` job. `self-hosted` and the exact labels of a flavour, the older spellings, still resolve. |
 | `timeout_minutes` | integer, 6 to 360 | `75` | `timeout-minutes` of the `agent` job. The agent stops 5 minutes before it, so the artifacts upload. |
-| `model` | string | `opus` | An alias the gateway maps, or a model name it serves verbatim. Empty keeps the CLI default. |
+| `model_complexity` | `simple`, `standard` or `complex` | none | The tier of the work, which the decision of the triage names. The agent job passes it to `ai-agent-setup`, whose `complexity` input it wins over, so the setup resolves the model from the table of the `AI_AGENT_MODELS` variable for the harness the session runs on. A payload that names no tier leaves the `complexity` input of the workflow to apply. |
 | `origin.repository` | string `owner/repo` | none | Repository of the thread. It must belong to the owner of the running repository. |
 | `origin.number` | integer | none | Issue or pull request number. |
 | `origin.target` | `issue` or `pull_request` | `issue` | What the number names. |
@@ -173,10 +173,10 @@ The payload, version 1. Only `origin` is required.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "runner": "small",
   "timeout_minutes": 30,
-  "model": "sonnet",
+  "model_complexity": "standard",
   "origin": { "repository": "Jahia/sandbox", "number": 12, "target": "issue" },
   "session_index": 1,
   "guard_run_id": 1234567890
@@ -222,7 +222,7 @@ The `triage` job runs on the warm `ai-triage` runner, with the two model round t
 |---|---|
 | `runner`, a flavour the triage may pick | `runner`; another name falls back to the defaults |
 | `timeout_minutes` | `timeout_minutes`, never above `timeout_job` of the guard |
-| `model` | `model` |
+| `model_complexity` | `model_complexity` |
 | `origin` | `origin` `{repository, number, target}` |
 | `persona`, `prompt_brief` | the prompt, with the request after them |
 
@@ -236,7 +236,7 @@ dispatch; only a failure of the dispatch mechanism itself fails the request:
 
 | Case | What runs |
 |---|---|
-| The triage declines, passes its budget, fails or answers an invalid decision | The dispatch, on the default parameters (`self-hosted`, `timeout_job`, the `model` input) and the request verbatim |
+| The triage declines, passes its budget, fails or answers an invalid decision | The dispatch, on the default parameters (`self-hosted`, `timeout_job`, the `model_complexity` input) and the request verbatim |
 | The decision fails the validation of the execution workflow | The same default dispatch |
 | The dispatch itself fails, or the execution workflow is absent from the repository | Nothing: the run fails, the failure aftermath posts on the thread, and the retry handle stays — a fresh mention, the pending review request |
 | The `triage` job fails or never starts | The same: no session, a loud failure, a manual retry |
@@ -367,7 +367,7 @@ environment never holds the passphrase. Any program that the session runs can st
 `jahia-ai` until the job ends. The key therefore belongs to `jahia-ai` alone, and never to
 `jahia-ci`.
 
-Per-profile model and runner defaults are not wired: `model` is a literal of
+Per-profile model and runner defaults are not wired: `model_complexity` is a literal of
 `reusable-ai-request.yml` and the runner is the triage's decision, while profile-based tuning
 is a rollout (Phase 7) knob, not a dispatch-time decision — the profile is picked after the
 runner exists.

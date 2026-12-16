@@ -25,6 +25,7 @@ export type DispatchOutputs = Record<
   | 'runs_on'
   | 'timeout_minutes'
   | 'model'
+  | 'model_complexity'
   | 'issue_url'
   | 'origin_repository'
   | 'origin_number'
@@ -72,6 +73,10 @@ const resolveRunner = (runner: unknown): RunnerFlavour | undefined => {
 
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
+// A model name of a version 1 payload. A model name is safe for an output the workflow reads as
+// an expression later on, so the field is checked against a strict pattern.
+const MODEL = /^[A-Za-z0-9._:/-]{0,100}$/
+
 export const validatePayload = ({
   payload: rawPayload,
   prompt,
@@ -113,7 +118,7 @@ export const validatePayload = ({
     return String(value)
   }
 
-  integer('version', 1, 1, 1)
+  integer('version', 1, 2, 1)
 
   // A flavour of the runner list. `runs-on` comes from the list, never from the payload.
   const runner = pick(payload, 'runner', DEFAULT_RUNNER)
@@ -126,6 +131,26 @@ export const validatePayload = ({
   const runsOn = flavour.runsOn
 
   const timeout = integer('timeout_minutes', 6, 360, 65)
+
+  // The payload names the tier of the task (version 2), and the tier names the table of the
+  // model policy that ai-agent-setup resolves into the model of the session. A version 1
+  // payload names a model instead, which pins the session and wins over the tier: the two
+  // outputs carry one each, and the workflow passes the tier on when the payload names none.
+  const complexityField = pick(payload, 'model_complexity', undefined)
+  let model = ''
+  let complexity = ''
+  if (complexityField === undefined) {
+    model = text('model', MODEL, 'opus')
+  } else if (
+    typeof complexityField !== 'string' ||
+    !/^(simple|standard|complex)$/.test(complexityField)
+  ) {
+    return fail(
+      `model_complexity must be simple, standard or complex, got ${show(complexityField)}`,
+    )
+  } else {
+    complexity = complexityField
+  }
 
   const origin = payload.origin
   if (!isRecord(origin)) return fail('origin is required: {repository, number, target}')
@@ -156,7 +181,8 @@ export const validatePayload = ({
     trigger: text('trigger', /^(mention|review|summary)$/, 'mention'),
     runs_on: JSON.stringify(runsOn),
     timeout_minutes: String(timeout),
-    model: text('model', /^[A-Za-z0-9._:/-]{0,100}$/, 'opus'),
+    model,
+    model_complexity: complexity,
     issue_url: `${serverUrl}/${repository}/${kind}/${String(number)}`,
     origin_repository: repository,
     origin_number: String(number),
@@ -179,6 +205,7 @@ export const renderSummary = (outputs: DispatchOutputs, promptLength: number): s
     'runs_on',
     'timeout_minutes',
     'model',
+    'model_complexity',
     'issue_url',
     'session_index',
     'guard_run_id',

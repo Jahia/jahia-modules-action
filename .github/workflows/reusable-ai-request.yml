@@ -15,11 +15,11 @@
 # The caller is the synced delivery-ai-request.yml of Jahia/.github: a thin workflow with no
 # logic and no inputs, like delivery-ai-agent.yml on the execution side. Trigger filtering
 # (which event, which account), every admission rule and every tunable (accounts, timeouts,
-# model) live HERE, as literals where they are used, so a change to them never has to re-sync
-# ~179 repositories.
+# model complexity) live HERE, as literals where they are used, so a change to them never has
+# to re-sync ~179 repositories.
 #
 # Every admitted request is dispatched. The `triage` job, on the warm ai-triage runner,
-# decides HOW the session runs (persona, runner, timeout, model) and starts the execution
+# decides HOW the session runs (persona, runner, timeout, model complexity) and starts the execution
 # workflow of the repository (delivery-ai-agent.yml, which calls
 # reusable-ai-agent-execution.yml) with that decision. The session machinery therefore lives
 # in ONE place, the execution workflow: this workflow runs no agent session itself. A
@@ -137,7 +137,7 @@ jobs:
             🤖 Review request received — triaging. Follow the [request run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}); this comment will be replaced by the review.
 
   # ONE job whatever the trigger, and the only job that runs Claude here. A short triage on
-  # the warm ai-triage runner decides the runner, the timeout and the model of the session,
+  # the warm ai-triage runner decides the runner, the timeout and the model complexity of the session,
   # and dispatches the execution workflow of the repository with them. The job never decides
   # whether a session runs — the gate decided that — only how.
   #
@@ -218,7 +218,7 @@ jobs:
           target: ${{ needs.gate.outputs.target }}
           session_index: ${{ needs.gate.outputs.session_index }}
           timeout_job: 75
-          model: opus
+          model_complexity: complex
           cortex_ref: main
           dispatch_workflow: delivery-ai-agent.yml
 

@@ -15,15 +15,17 @@
 # (`origin`), which can live in another repository. The guard of the issue agent stays in
 # front of this workflow: it takes the lock, and `guard_run_id` lets finalize release it.
 #
-# The payload contract (version 1) is in ai-issue-agent/README.md, section "Dispatched
-# sessions". A field that the payload omits takes its default there.
+# The payload contract (version 2) is in ai-issue-agent/README.md, section "Dispatched
+# sessions". A field that the payload omits takes its default there. The payload names the
+# tier of the session, which wins over the complexity input: the setup resolves the model from
+# the tier, per harness, through the AI_AGENT_MODELS variable of the operator.
 name: AI Agent Execution
 
 on:
   workflow_call:
     inputs:
       payload:
-        description: "JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
+        description: "JSON object: runner, timeout_minutes, model_complexity, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
         type: string
         required: true
       prompt:
@@ -41,7 +43,7 @@ on:
         required: false
         default: ""
       complexity:
-        description: "The tier of the work this job runs: simple, standard or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on when the plan's decision JSON names no model of its own."
+        description: "The tier of the work this job runs: simple, standard or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on. The tier the payload names wins over it, so it applies to a payload that names none."
         type: string
         required: false
         default: "standard"
@@ -71,6 +73,7 @@ jobs:
       runs_on: ${{ steps.parse.outputs.runs_on }}
       timeout_minutes: ${{ steps.parse.outputs.timeout_minutes }}
       model: ${{ steps.parse.outputs.model }}
+      model_complexity: ${{ steps.parse.outputs.model_complexity }}
       issue_url: ${{ steps.parse.outputs.issue_url }}
       origin_repository: ${{ steps.parse.outputs.origin_repository }}
       origin_number: ${{ steps.parse.outputs.origin_number }}
@@ -87,7 +90,7 @@ jobs:
       # workflow with the agent account's token, so a legitimate run always carries that
       # account as its actor, and no other account can produce it without the token. Any other
       # dispatch bypassed the gate (requester check, single-agent lock) and the triage (runner,
-      # model and timeout decision), so it is refused before the payload is read. A re-run of a
+      # complexity and timeout decision), so it is refused before the payload is read. A re-run of a
       # legitimate run keeps the original actor and still passes; a test dispatches with the
       # agent account's token, exactly as the triage does.
       - name: Refuse a dispatch that bypassed the triage
@@ -184,7 +187,7 @@ jobs:
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
-          complexity: ${{ inputs.complexity }}
+          complexity: ${{ needs.plan.outputs.model_complexity || inputs.complexity }}
           cortex_ref: ${{ needs.plan.outputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -257,7 +260,7 @@ jobs:
           outcome: ${{ job.status }}
 
   # An AI review dispatched by the triage of reusable-ai-request.yml. Only the runner, the
-  # timeout and the model come from the payload, and the review logic stays in the
+  # timeout and the model complexity come from the payload, and the review logic stays in the
   # ai-pr-review action. No finalize: a review holds no lock and no ledger. The gate of the
   # caller posted the sticky status comment this job updates.
   review:
@@ -316,7 +319,7 @@ jobs:
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
-          complexity: ${{ inputs.complexity }}
+          complexity: ${{ needs.plan.outputs.model_complexity || inputs.complexity }}
           cortex_ref: ${{ needs.plan.outputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
