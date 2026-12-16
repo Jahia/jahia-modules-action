@@ -45,6 +45,11 @@ on:
         type: string
         required: false
         default: "medium"
+      vibe_tool_permissions:
+        description: "With harness vibe: a TOML fragment of Vibe tool permissions that is the whole tool policy of the session — the tool rules of the issue agent do not translate (several hold a * in the middle, which the translator refuses), so a vibe session needs this and fails loudly without it."
+        type: string
+        required: false
+        default: ""
       models_config:
         description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
         type: string
@@ -197,6 +202,7 @@ jobs:
           gpg_key_passphrase: ${{ secrets.AI_AGENT_GPG_KEY_PASSPHRASE }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ needs.plan.outputs.model }}
+          vibe_tool_permissions: ${{ inputs.vibe_tool_permissions }}
           agent_login: ${{ inputs.agent_login }}
           session_index: ${{ needs.plan.outputs.session_index }}
           # The action stops the agent a few minutes before this budget is up, so the
