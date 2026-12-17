@@ -275,6 +275,13 @@ second session — so the comment steers the running session and never starts, n
 retriggers, another one. A session that never polls is bounded by its own wall clock and the
 job timeout; those are the backstops, not a runner-side kill.
 
+The wall clock of a session is `job_timeout_minutes` less a reserve of 5 minutes. The agent
+knows it: just before the session starts, the run step adds a "Your time" section to the
+prompt, with the clock time at which the run stops the agent. The section asks the agent to
+close its task comment 10 minutes earlier, or a quarter of the wall clock below 20 minutes,
+with what it found and the step that remains. An agent stopped before that close leaves the
+thread with no answer.
+
 ## Profiles and the write path
 
 The session works as one of six SDLC profiles — Product Owner, Engineering Manager, Software
