@@ -211,10 +211,13 @@ The `triage` job runs on the warm `ai-triage` runner, with the two model round t
 `triage-dispatch` action then:
 
 1. reads the thread and the mention from the event of the workflow, and writes the context file;
-2. runs `jahia-ai-triage decide` in the cortex checkout, under the hard
-   budget of the tool and a wall clock of 30 seconds more. From
-   [Jahia/cortex#2733](https://github.com/Jahia/cortex/pull/2733) on, the tool reads its harness
-   from `CORTEX_HARNESS`, so the action sets `CORTEX_HARNESS=claude-code` when the job names none;
+2. runs the triage session on the harness of the job, the `AI_AGENT_HARNESS` variable. On
+   `claude-code`, it runs `jahia-ai-triage decide` in the cortex checkout, under the hard budget
+   of the tool and a wall clock of 30 seconds more. On `vibe`, whose session the launcher of cortex
+   does not start yet, it runs the same prompt of the skill through the `run.sh` of the harness,
+   with Read and Skill alone, under the same budget, reads the reply as `decide` does, and
+   validates the decision with `jahia-ai-triage check`. Either way, the job log follows the
+   session live, then shows the payload and the prompt of the dispatched session;
 3. turns the decision into the payload and the prompt of
    [a dispatched session](#dispatched-sessions): the persona as a hint, the brief, and the
    request verbatim;

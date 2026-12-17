@@ -29,6 +29,34 @@ describe('formatEvent', () => {
     ).toEqual(['[triage] done: success, 3 turns in 0.7m'])
   })
 
+  it('prints what a Vibe agent says, and each of its finished tool calls', () => {
+    expect(
+      formatEvent(
+        JSON.stringify({
+          type: 'message',
+          role: 'assistant',
+          content: [
+            { type: 'text', text: '{"outcome":' },
+            { type: 'text', text: ' "decision"}' },
+          ],
+        }),
+      ),
+    ).toEqual(['[triage] {"outcome": "decision"}'])
+    expect(
+      formatEvent(
+        JSON.stringify({
+          type: 'effect',
+          state: { status: 'success' },
+          detail: { display: { summary: 'skill jahia-ai-triage' } },
+        }),
+      ),
+    ).toEqual(['[triage] → success: skill jahia-ai-triage'])
+    expect(formatEvent(JSON.stringify({ type: 'effect', state: { status: 'running' } }))).toEqual(
+      [],
+    )
+    expect(formatEvent(JSON.stringify({ type: 'message', role: 'user', content: [] }))).toEqual([])
+  })
+
   it('prints nothing for a tool result, a system event or a line that is no JSON', () => {
     expect(formatEvent(JSON.stringify({ type: 'user', message: { content: [] } }))).toEqual([])
     expect(formatEvent(JSON.stringify({ type: 'system', subtype: 'init' }))).toEqual([])

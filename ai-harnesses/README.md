@@ -25,14 +25,14 @@ variable, and every later step of the job follows it:
 
 - `ai-agent-run` runs the agent on it. Unset, as behind an `ai-agent-setup` that predates the
   switch, it means `claude-code`.
-- [`ai-issue-agent/run`](../ai-issue-agent/run) and [`ai-pr-review`](../ai-pr-review) run on
-  every harness: they call the `run.sh` and the `progress.jq` of the harness, as `ai-agent-run`
-  does. `ai-pr-review` keeps its own CLI call on `claude-code`, and runs the session of any
-  other harness through `run.sh`.
-- A dedicated duty that drives a CLI itself, such as [`ai-incident-triage`](../ai-incident-triage)
-  and [`ai-bug-scoring`](../ai-bug-scoring), calls [`require.sh`](require.sh) as its first step,
-  with the harnesses it runs on. Any other harness fails the duty at once, with an error that
-  names the override.
+- [`ai-issue-agent/run`](../ai-issue-agent/run) runs on every harness: it calls the `run.sh`
+  and the `progress.jq` of the harness, as `ai-agent-run` does.
+- [`ai-pr-review`](../ai-pr-review), [`ai-incident-triage`](../ai-incident-triage) and
+  [`ai-bug-scoring`](../ai-bug-scoring) run on every harness too. Each keeps its own CLI call on
+  `claude-code`, and runs the session of any other harness through `run.sh` and `progress.jq`.
+- The triage of [`ai-issue-agent/triage-dispatch`](../ai-issue-agent/triage-dispatch) runs on
+  the harness of its job too: `jahia-ai-triage decide` on `claude-code`, and the `run.sh` of
+  `vibe` with the prompt of the tool on `vibe`.
 
 [`resolve.sh`](resolve.sh) turns a name into the directory of the harness. It refuses a name that
 is not a directory here holding `install.sh` and `run.sh`, and its error lists the names it
@@ -147,5 +147,3 @@ reach Vibe yet.
 3. Add it to the table at the top of this file, and to the `harness` choice of
    [`test-ai-agent-run.yml`](../.github/workflows/test-ai-agent-run.yml), then dispatch that
    workflow on the branch with the new harness.
-
-A dedicated duty stays on the harnesses its `require.sh` call names until it is ported.

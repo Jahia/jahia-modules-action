@@ -8,6 +8,7 @@ import { followTranscript } from './followTranscript'
 import type { DispatchPlan, Trigger } from './plan'
 import { planDispatch } from './plan'
 import { runDecide } from './runDecide'
+import { runVibeTriage } from './vibeTriage'
 
 // triage-dispatch entry point: the guard admitted a session, and this step decides how it runs and
 // starts it as a dispatched workflow. It never fails the job. Whatever goes wrong, the output
@@ -81,32 +82,43 @@ const run = async (): Promise<void> => {
     const directory = join(cortexPath, 'scratchpad', 'jahia-ai-triage')
     mkdirSync(directory, { recursive: true })
     const contextPath = join(directory, 'context.json')
-    writeFileSync(contextPath, JSON.stringify(buildContext(parsed, trigger)))
+    const context = buildContext(parsed, trigger)
+    writeFileSync(contextPath, JSON.stringify(context))
 
+    // The harness that ai-agent-setup installed for this job, from AI_AGENT_HARNESS.
+    const named = process.env.AGENT_HARNESS ?? ''
+    const harness = named === '' ? 'claude-code' : named
+    core.info(`Triage harness: ${harness}`)
     const started = Date.now()
     const follower = followTranscript(directory, started, (line) => {
       core.info(line)
     })
-    const result = await runDecide({
-      command: 'jahia-ai-triage',
-      args: [
-        'decide',
-        '--refusals',
-        '--context',
-        contextPath,
-        '--budget-seconds',
-        String(budgetSeconds),
-        '--log',
-        join(directory, 'decisions.ndjson'),
-      ],
-      cwd: cortexPath,
-      // Cortex's launch refuses to build a session while CORTEX_HARNESS names no implementation,
-      // and the triage session is always Claude Code, whatever harness the repo runs.
-      // Temporary: drop the override once cortex supports several harnesses.
-      env: { ...process.env, CORTEX_HARNESS: 'claude-code' },
-      // The tool holds the budget. This is the second line, a little above it.
-      timeoutMs: (budgetSeconds + 30) * 1000,
-    })
+    const result =
+      harness === 'vibe'
+        ? await runVibeTriage({
+            // The bundle runs from ai-issue-agent/triage-dispatch/dist.
+            harnessDir: join(__dirname, '..', '..', '..', 'ai-harnesses', 'vibe'),
+            cortexPath,
+            directory,
+            context: context as unknown as Record<string, unknown>,
+            budgetSeconds,
+          })
+        : await runDecide({
+            command: 'jahia-ai-triage',
+            args: [
+              'decide',
+              '--refusals',
+              '--context',
+              contextPath,
+              '--budget-seconds',
+              String(budgetSeconds),
+              '--log',
+              join(directory, 'decisions.ndjson'),
+            ],
+            cwd: cortexPath,
+            // The tool holds the budget. This is the second line, a little above it.
+            timeoutMs: (budgetSeconds + 30) * 1000,
+          })
     follower.stop()
     const triageSeconds = Math.round((Date.now() - started) / 1000)
     if (!result.ok) core.warning(`The triage gave no decision: ${result.reason}`)

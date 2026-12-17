@@ -3,8 +3,9 @@ import { join } from 'node:path'
 
 // Prints the triage session to the job log as it runs. jahia-ai-triage writes the stream-json of
 // its Claude Code session to <directory>/transcript-<stamp>.jsonl and prints nothing until the
-// end, so this follows the newest transcript of the run. The lines match the progress.jq filter
-// of the claude-code harness: what the agent says, each tool it calls, and the result.
+// end, so this follows the newest transcript of the run. On Vibe, vibeTriage.ts writes the
+// streaming output of Vibe to the same kind of file. The lines match the progress.jq filters of
+// the harnesses: what the agent says, each tool it calls, and the result.
 
 const PREFIX = '[triage]'
 const POLL_MS = 1000
@@ -37,6 +38,26 @@ export const formatEvent = (line: string): string[] => {
       }
       return []
     })
+  }
+  // The streaming output of Vibe: an assistant message, and an effect (a tool call) once done.
+  if (event.type === 'message' && event.role === 'assistant') {
+    const content = Array.isArray(event.content) ? event.content : []
+    return content
+      .flatMap((part: unknown) =>
+        isRecord(part) && typeof part.text === 'string' ? [part.text] : [],
+      )
+      .join('')
+      .split('\n')
+      .filter((text) => text.length > 0)
+      .map((text) => `${PREFIX} ${text.slice(0, 300)}`)
+  }
+  if (event.type === 'effect' && isRecord(event.state) && typeof event.state.status === 'string') {
+    if (event.state.status === 'running') return []
+    const detail = isRecord(event.detail) ? event.detail : {}
+    const display = isRecord(detail.display) ? detail.display : {}
+    const title = typeof event.title === 'string' ? event.title : ''
+    const summary = typeof display.summary === 'string' ? display.summary : title
+    return [`${PREFIX} → ${event.state.status}: ${summary.slice(0, 160)}`]
   }
   if (event.type === 'result') {
     const minutes = Math.floor(((Number(event.duration_ms) || 0) / 60000) * 10) / 10
