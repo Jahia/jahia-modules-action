@@ -101,8 +101,9 @@ runs:
     # field and posts the breakdown comments. This action only orchestrates around it.
     - name: Score the bugs and write the results
       shell: bash
-      # The tool launches through `mise exec`, which reads the config of the working directory: run
-      # it from the cortex checkout, whose venv ai-agent-setup filled with the harness package.
+      # ai-agent-setup puts the command of the tool on the PATH. A tool of the old layout launches
+      # through `mise exec`, which reads the config of the working directory: run it from the cortex
+      # checkout.
       working-directory: ${{ inputs.cortex_path }}
       env:
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
@@ -126,7 +127,7 @@ runs:
         [ -n "$MODEL_LABEL" ] && AGENT="$AGENT · model: $MODEL_LABEL"
         DRY_FLAG=""
         [ "$DRY_RUN" = "true" ] && DRY_FLAG="--dry-run"
-        "$CORTEX_PATH/tools/jahia-pm-score/bin/jahia-pm-score" apply \
+        jahia-pm-score apply \
           --log-dir "$LOG_DIR" $DRY_FLAG --marker "$MARKER" --agent "$AGENT" --run-url "$RUN_URL"
 
     - name: Report the results to the job summary

@@ -14,6 +14,11 @@ test('the surface says that a refused chain does not name the failing command', 
   assert.match(surface, /refused chain does not name the command that failed/)
 })
 
+test('the surface tells the agent to run a cortex tool by its command name', () => {
+  assert.match(surface, /A cortex tool runs by its command name/)
+  assert.match(surface, /tools\/<tool>\/bin\/<tool>/)
+})
+
 test('the surface tells the agent to write files with the Write tool, never a redirect', () => {
   assert.match(surface, /redirect is always refused/)
   assert.match(surface, /Write or Edit tool/)

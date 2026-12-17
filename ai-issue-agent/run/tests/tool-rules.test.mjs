@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const action = readFileSync(new URL('../action.yml', import.meta.url), 'utf8')
+
+// YAML: '' in a single-quoted string stands for one quote.
+const readDefault = (name) => {
+  const match = action.match(new RegExp(`\\n  ${name}:\\n(?:    .*\\n)*?    default: '((?:[^']|'')*)'`))
+  return match[1].replaceAll("''", "'")
+}
+
+for (const name of ['allowed_tools', 'disallowed_tools']) {
+  const value = readDefault(name)
+  const rules = value.split(',')
+  const old = [...value.matchAll(/Bash\(tools\/([a-z0-9-]+)\/bin\/\1([^)]*)\)/g)]
+
+  test(`each rule of ${name} on an old tool path has the same rule on the command name`, () => {
+    assert.ok(old.length > 0)
+    for (const [, tool, rest] of old) assert.ok(rules.includes(`Bash(${tool}${rest})`), `Bash(${tool}${rest})`)
+  })
+
+  test(`each rule of ${name} on the command name of a cortex tool keeps its rule on the old path`, () => {
+    const tools = new Set(old.map(([, tool]) => tool))
+    for (const rule of rules) {
+      const [, tool, rest] = rule.match(/^Bash\(([a-z0-9-]+)([ :)].*)$/) ?? []
+      if (tools.has(tool)) assert.ok(rules.includes(`Bash(tools/${tool}/bin/${tool}${rest}`), rule)
+    }
+  })
+}

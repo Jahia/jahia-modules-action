@@ -72,7 +72,7 @@ const run = async (): Promise<void> => {
 
     const started = Date.now()
     const result = await runDecide({
-      command: join(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
+      command: 'jahia-ai-triage',
       args: [
         'decide',
         '--refusals',

@@ -179,6 +179,11 @@ class BuildPromptTest(unittest.TestCase):
         _, surface = run_build_prompt(os.path.join(self.root, 'logs'), 'Read')
         self.assertIn('Write each\n  file with the Write tool', surface)
 
+    def test_the_surface_tells_the_agent_to_run_a_cortex_tool_by_its_command_name(self):
+        _, surface = run_build_prompt(os.path.join(self.root, 'logs'), 'Read')
+        self.assertIn('A cortex tool runs by its command name', surface)
+        self.assertIn('`tools/<tool>/bin/<tool>`', surface)
+
     def test_a_checkout_adds_the_git_reads_of_the_inspectors_with_its_literal_path(self):
         log_dir = os.path.join(self.root, 'logs')
         checkout = f'{self.root}/cortex//sources/example'
@@ -410,7 +415,29 @@ class BuildPromptTest(unittest.TestCase):
     def test_the_default_allow_list_of_the_action_grants_each_verb_of_pr_review(self):
         allowed = read_action_default('allowed_tools').split(',')
         for verb in ('lenses', 'number-lines', 'render', 'record'):
+            self.assertIn(f'Bash(pr-review {verb}:*)', allowed)
             self.assertIn(f'Bash(tools/pr-review/bin/pr-review {verb}:*)', allowed)
+
+    def test_each_rule_of_an_old_tool_path_has_the_same_rule_on_the_command_name(self):
+        for name in ('allowed_tools', 'disallowed_tools'):
+            value = read_action_default(name)
+            rules = value.split(',')
+            old = re.findall(r'Bash\(tools/([a-z0-9-]+)/bin/\1([^)]*)\)', value)
+            self.assertTrue(old)
+            for tool, rest in old:
+                with self.subTest(name=name, rule=f'{tool}{rest}'):
+                    self.assertIn(f'Bash({tool}{rest})', rules)
+
+    def test_each_rule_on_the_command_name_of_a_cortex_tool_keeps_its_rule_on_the_old_path(self):
+        for name in ('allowed_tools', 'disallowed_tools'):
+            value = read_action_default(name)
+            rules = value.split(',')
+            tools = set(re.findall(r'Bash\(tools/([a-z0-9-]+)/bin/\1', value))
+            for rule in rules:
+                match = re.match(r'Bash\(([a-z0-9-]+)([ :)].*)$', rule)
+                if match and match[1] in tools:
+                    with self.subTest(name=name, rule=rule):
+                        self.assertIn(f'Bash(tools/{match[1]}/bin/{match[1]}{match[2]}', rules)
 
 
 class PrepStepTest(unittest.TestCase):
@@ -432,7 +459,8 @@ class PrepStepTest(unittest.TestCase):
         env = {name: value for name, value in os.environ.items()
                if name not in ('CHECKOUT', 'REVIEWED_SHA', 'REVIEW_ROUND') and not name.startswith('GIT_')}
         with tempfile.TemporaryDirectory() as directory:
-            env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=self.cortex,
+            env.update(PATH=f"{os.path.join(self.root, 'commands')}{os.pathsep}{env['PATH']}",
+                       PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=self.cortex,
                        GIT_CEILING_DIRECTORIES=os.path.dirname(self.cortex), GIT_CONFIG_GLOBAL=os.devnull,
                        GIT_CONFIG_NOSYSTEM='1', GITHUB_OUTPUT=os.path.join(directory, 'output'))
             # The options of `shell: bash` on GitHub Actions.
@@ -442,7 +470,7 @@ class PrepStepTest(unittest.TestCase):
                 return stdout, fh.read()
 
     def write_pr_review(self, checkout):
-        tool = os.path.join(self.cortex, 'tools', 'pr-review', 'bin', 'pr-review')
+        tool = os.path.join(self.root, 'commands', 'pr-review')
         os.makedirs(os.path.dirname(tool), exist_ok=True)
         with open(tool, 'w', encoding='utf-8') as fh:
             fh.write(f'#!/bin/sh\n[ "$*" = "trail -C {checkout} --pr 7 --next-round" ] || exit 9\necho round=4\n')
@@ -461,6 +489,19 @@ class PrepStepTest(unittest.TestCase):
         self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=4\n", output)
         self.assertEqual(step_outputs, f'trail_checkout={self.checkout}\n')
         self.assertNotIn('::warning', output)
+
+    def test_the_prep_step_warns_when_the_trail_gives_no_round(self):
+        make_checkout(self.checkout, ORIGIN)
+        tool = os.path.join(self.root, 'commands', 'pr-review')
+        for body, status in (('exit 3', 3), ('echo nothing', 0)):
+            with self.subTest(status=status):
+                with open(tool, 'w', encoding='utf-8') as fh:
+                    fh.write(f'#!/bin/sh\n{body}\n')
+                output, step_outputs = self.run_prep_lines(self.checkout_root)
+                self.assertIn(f'::warning title=No review round::pr-review trail --next-round exited {status} and '
+                              'printed no round, so the run records no round and the trail gets no row\n', output)
+                self.assertIn(f"checkout={self.checkout} reviewed_sha={'f' * 40} round=\n", output)
+                self.assertEqual(step_outputs, f'trail_checkout={self.checkout}\n')
 
     def test_the_prep_step_reads_the_trail_through_a_symlink_to_the_checkout_root(self):
         make_checkout(self.checkout, ORIGIN)

@@ -30370,7 +30370,7 @@ const run = async () => {
         (0, node_fs_1.writeFileSync)(contextPath, JSON.stringify((0, context_1.buildContext)(parsed, trigger)));
         const started = Date.now();
         const result = await (0, runDecide_1.runDecide)({
-            command: (0, node_path_1.join)(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
+            command: 'jahia-ai-triage',
             args: [
                 'decide',
                 '--refusals',

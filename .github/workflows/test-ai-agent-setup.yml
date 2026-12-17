@@ -1,0 +1,22 @@
+# The tests of the steps of the action ai-agent-setup, on each pull request that changes it.
+name: Test ai-agent-setup
+
+on:
+  pull_request:
+    paths:
+      - "ai-agent-setup/**"
+      - ".github/workflows/test-ai-agent-setup.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: [self-hosted, small]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run the tests
+        working-directory: ai-agent-setup/tests
+        run: python3 -m unittest discover -s . -v
