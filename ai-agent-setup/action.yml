@@ -64,7 +64,11 @@ inputs:
     required: false
     default: 'latest'
   vibe_mistral_api_key:
-    description: 'Opt-in. A Mistral API key: Vibe then talks to api.mistral.ai with it and the gateway inputs are ignored, the way claude_code_oauth_token short-circuits the gateway for Claude Code. Leave it empty to use the gateway.'
+    description: 'A Mistral API key: Vibe then talks to the Mistral API at vibe_mistral_base_url with it and the gateway inputs are ignored, the way claude_code_oauth_token short-circuits the gateway for Claude Code. The reusable workflows pass the AI_MISTRAL_AUTH_TOKEN secret. Empty, Vibe uses the gateway.'
+    required: false
+    default: ''
+  vibe_mistral_base_url:
+    description: 'Base URL of the Mistral API that vibe_mistral_api_key reaches, with no /v1. The reusable workflows pass the AI_MISTRAL_BASE_URL variable. Empty means https://api.mistral.ai.'
     required: false
     default: ''
 
@@ -162,6 +166,7 @@ runs:
         INPUT_REUSE_INSTALLED_CLAUDE_CODE: ${{ inputs.reuse_installed_claude_code }}
         INPUT_VIBE_VERSION: ${{ inputs.vibe_version }}
         INPUT_VIBE_MISTRAL_API_KEY: ${{ inputs.vibe_mistral_api_key }}
+        INPUT_VIBE_MISTRAL_BASE_URL: ${{ inputs.vibe_mistral_base_url }}
         INPUT_ANTHROPIC_BASE_URL: ${{ inputs.anthropic_base_url }}
         INPUT_ANTHROPIC_AUTH_TOKEN: ${{ inputs.anthropic_auth_token }}
       run: bash "$HARNESS_DIR/install.sh"

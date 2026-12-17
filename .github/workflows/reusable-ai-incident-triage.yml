@@ -197,6 +197,8 @@ jobs:
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_INCIDENTS }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          vibe_mistral_api_key: ${{ secrets.AI_MISTRAL_AUTH_TOKEN }}
+          vibe_mistral_base_url: ${{ vars.AI_MISTRAL_BASE_URL }}
           models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
           complexity: ${{ inputs.complexity }}
           cortex_ref: ${{ inputs.cortex_ref || 'main' }}

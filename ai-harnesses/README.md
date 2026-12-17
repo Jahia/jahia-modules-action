@@ -101,8 +101,8 @@ that uv fetches when the runner has none, so the install needs neither root nor 
 `python3-venv` package that runner images lack. The pin is a pip version. Vibe reads its provider from the
 `config.toml` of its `VIBE_HOME`, not from the environment, so the same phase writes that file:
 
-- One provider: the OpenAI-compatible `/v1` route of the LiteLLM gateway, or api.mistral.ai with
-  the opt-in `vibe_mistral_api_key`.
+- One provider: the Mistral API at `vibe_mistral_base_url` with `vibe_mistral_api_key`, or, with
+  no key, the OpenAI-compatible `/v1` route of the LiteLLM gateway.
 - One `[[models]]` block for each name of the model list `ai-agent-setup`'s "Resolve the
   models" step exported as `VIBE_ALLOWED_MODELS` (the unique models of the tier table), because
   Vibe runs only a model its `config.toml` declares. `active_model` is the model of the job's

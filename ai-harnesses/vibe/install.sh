@@ -65,17 +65,23 @@ if [ -n "$MISTRAL_KEY" ]; then
   esac
   echo "::add-mask::$MISTRAL_KEY"
   echo "MISTRAL_API_KEY=$MISTRAL_KEY" >> "$GITHUB_ENV"
+  MISTRAL_BASE="${INPUT_VIBE_MISTRAL_BASE_URL:-https://api.mistral.ai}"
+  case "$MISTRAL_BASE" in
+    https://*) ;;
+    *) echo "::error::vibe_mistral_base_url '$MISTRAL_BASE' is no https URL"; exit 1 ;;
+  esac
   PROVIDER_NAME="mistral"
-  API_BASE="https://api.mistral.ai/v1"
+  API_BASE="${MISTRAL_BASE%/}/v1"
   KEY_VAR="MISTRAL_API_KEY"
   BACKEND="mistral"
   USES_GATEWAY=false
-  echo "::notice title=Vibe credentials::Vibe uses the vibe_mistral_api_key of this repository and talks to api.mistral.ai directly. The LiteLLM gateway is not used."
+  echo "::notice title=Vibe credentials::Vibe talks to the Mistral API at $MISTRAL_BASE with vibe_mistral_api_key. The LiteLLM gateway is not used."
 else
   if [ -z "${INPUT_ANTHROPIC_BASE_URL:-}" ] || [ -z "${INPUT_ANTHROPIC_AUTH_TOKEN:-}" ]; then
     echo "::error::No Vibe credentials: set vibe_mistral_api_key, or both anthropic_base_url and anthropic_auth_token"
     exit 1
   fi
+  echo "::warning title=Vibe credentials::vibe_mistral_api_key is empty (the AI_MISTRAL_AUTH_TOKEN secret in the reusable workflows), so Vibe talks to the LiteLLM gateway."
   echo "VIBE_API_KEY=$INPUT_ANTHROPIC_AUTH_TOKEN" >> "$GITHUB_ENV"
   PROVIDER_NAME="jahia-litellm"
   # The same gateway serves an OpenAI-compatible route under /v1.
