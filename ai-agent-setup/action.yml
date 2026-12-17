@@ -261,6 +261,29 @@ runs:
         mise run libraries
         echo "::endgroup::"
 
+    # A cortex skill runs a tool by its command name, such as `gh-wrapper`. The README of
+    # ai-agent-setup states why this step links the tools into a folder of their own.
+    - name: Put the commands of the cortex tools on the PATH
+      shell: bash
+      working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
+      run: |
+        export PATH="$HOME/.local/bin:$PATH"
+        COMMANDS="$RUNNER_TEMP/cortex-commands"
+        mkdir -p "$COMMANDS"
+        VENV=$(mise exec -- printenv VIRTUAL_ENV) || VENV=""
+        for TOOL in tools/*/; do
+          NAME=$(basename "$TOOL")
+          # A project of the uv workspace, then the old layout tools/<tool>/bin/<tool>.
+          for ENTRY in ${VENV:+"$VENV/bin/$NAME"} "$PWD/tools/$NAME/bin/$NAME"; do
+            if [ -f "$ENTRY" ] && [ -x "$ENTRY" ]; then
+              ln -sfn "$ENTRY" "$COMMANDS/$NAME"
+              break
+            fi
+          done
+        done
+        echo "$COMMANDS" >> "$GITHUB_PATH"
+        echo "Linked $(find "$COMMANDS" -mindepth 1 | wc -l) cortex commands into $COMMANDS"
+
     # The cortex-secret-mask mod masks a credential in the output of a tool before the model
     # reads it. The README of ai-agent-setup states what it covers and when a step warns.
     - name: Prepare the secret mask of the agent sessions

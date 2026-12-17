@@ -34,6 +34,17 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
    including the fail-closed guards cortex runs before every file write — without mise the
    harness refuses every `Write`, and an agent that finished its work cannot deliver its
    result file.
+
+   After the install, the action puts the command of each cortex tool on the `PATH` of the job,
+   in the folder `$RUNNER_TEMP/cortex-commands`. A cortex skill runs a tool by its command name,
+   such as `gh-wrapper`. On a developer machine, the `cortex` command starts Claude Code under
+   `mise exec`, which puts these commands on the `PATH`. This job starts Claude Code without mise,
+   so the folder holds one link for each tool.
+
+   A link points at the command of the tool in the venv of the uv workspace. For a tool of the old
+   layout, the link points at `tools/<tool>/bin/<tool>`. The same command name therefore runs on a
+   `cortex_ref` of either layout. The folder holds no `python3`, so a later step of the job keeps
+   the `python3` of the runner.
 7. Prepares the `cortex-secret-mask` mod of the cortex checkout: exports its path as
    `CORTEX_MASK_MOD_DIR`, adds the folder of `gitleaks` to the `PATH`, and runs the tests of
    the mod. [Credentials in the output of a tool](#credentials-in-the-output-of-a-tool) states

@@ -211,7 +211,7 @@ The `triage` job runs on the warm `ai-triage` runner, with the two model round t
 `triage-dispatch` action then:
 
 1. reads the thread and the mention from the event of the workflow, and writes the context file;
-2. runs `tools/jahia-ai-triage/bin/jahia-ai-triage decide` of the cortex checkout, under the hard
+2. runs `jahia-ai-triage decide` in the cortex checkout, under the hard
    budget of the tool and a wall clock of 30 seconds more. From
    [Jahia/cortex#2733](https://github.com/Jahia/cortex/pull/2733) on, the tool reads its harness
    from `CORTEX_HARNESS`, so the action sets `CORTEX_HARNESS=claude-code` when the job names none;

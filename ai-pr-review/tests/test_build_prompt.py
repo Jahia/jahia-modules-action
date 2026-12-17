@@ -410,7 +410,15 @@ class BuildPromptTest(unittest.TestCase):
     def test_the_default_allow_list_of_the_action_grants_each_verb_of_pr_review(self):
         allowed = read_action_default('allowed_tools').split(',')
         for verb in ('lenses', 'number-lines', 'render', 'record'):
+            self.assertIn(f'Bash(pr-review {verb}:*)', allowed)
             self.assertIn(f'Bash(tools/pr-review/bin/pr-review {verb}:*)', allowed)
+
+    def test_each_rule_of_an_old_tool_path_has_the_same_rule_on_the_command_name(self):
+        for name in ('allowed_tools', 'disallowed_tools'):
+            rules = read_action_default(name).split(',')
+            for tool, rest in re.findall(r'Bash\(tools/([a-z0-9-]+)/bin/\1([^)]*)\)', ','.join(rules)):
+                with self.subTest(name=name, rule=f'{tool}{rest}'):
+                    self.assertIn(f'Bash({tool}{rest})', rules)
 
 
 class PrepStepTest(unittest.TestCase):
@@ -432,7 +440,9 @@ class PrepStepTest(unittest.TestCase):
         env = {name: value for name, value in os.environ.items()
                if name not in ('CHECKOUT', 'REVIEWED_SHA', 'REVIEW_ROUND') and not name.startswith('GIT_')}
         with tempfile.TemporaryDirectory() as directory:
-            env.update(PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=self.cortex,
+            # ai-agent-setup puts the command of each cortex tool on the PATH.
+            env.update(PATH=f"{os.path.join(self.root, 'commands')}{os.pathsep}{env['PATH']}",
+                       PR_URL=PR_URL, CHECKOUT_ROOT=checkout_root, CORTEX_PATH=self.cortex,
                        GIT_CEILING_DIRECTORIES=os.path.dirname(self.cortex), GIT_CONFIG_GLOBAL=os.devnull,
                        GIT_CONFIG_NOSYSTEM='1', GITHUB_OUTPUT=os.path.join(directory, 'output'))
             # The options of `shell: bash` on GitHub Actions.
@@ -442,7 +452,7 @@ class PrepStepTest(unittest.TestCase):
                 return stdout, fh.read()
 
     def write_pr_review(self, checkout):
-        tool = os.path.join(self.cortex, 'tools', 'pr-review', 'bin', 'pr-review')
+        tool = os.path.join(self.root, 'commands', 'pr-review')
         os.makedirs(os.path.dirname(tool), exist_ok=True)
         with open(tool, 'w', encoding='utf-8') as fh:
             fh.write(f'#!/bin/sh\n[ "$*" = "trail -C {checkout} --pr 7 --next-round" ] || exit 9\necho round=4\n')
