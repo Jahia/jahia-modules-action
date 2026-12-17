@@ -159,7 +159,7 @@ The payload, version 2. Only `origin` is required.
 | `trigger` | `mention` or `review` | `mention` | The path that raised the request, which picks the job that runs: the agent session or the AI review. The validator still accepts `summary`, the retired TL;DR value, and such a payload runs nothing past `plan`. |
 | `runner` | string | `default` | A flavour of [the runner list](#runner-flavours), whose labels become `runs-on` of the `agent` job. Any other value fails the `plan` job. `self-hosted` and the exact labels of a flavour, the older spellings, still resolve. |
 | `timeout_minutes` | integer, 6 to 360 | `75` | `timeout-minutes` of the `agent` job. The agent stops 5 minutes before it, so the artifacts upload. |
-| `model_complexity` | `simple`, `standard` or `complex` | none | The tier of the work, which the decision of the triage names. The agent job passes it to `ai-agent-setup`, whose `complexity` input it wins over, so the setup resolves the model from the table of the `AI_AGENT_MODELS` variable for the harness the session runs on. A payload that names no tier leaves the `complexity` input of the workflow to apply. |
+| `model_complexity` | `simple`, `medium` or `complex` | none | The tier of the work, which the decision of the triage names. The agent job passes it to `ai-agent-setup`, whose `complexity` input it wins over, so the setup resolves the model from the table of the `AI_AGENT_MODELS` variable for the harness the session runs on. A payload that names no tier leaves the `complexity` input of the workflow to apply. |
 | `origin.repository` | string `owner/repo` | none | Repository of the thread. It must belong to the owner of the running repository. |
 | `origin.number` | integer | none | Issue or pull request number. |
 | `origin.target` | `issue` or `pull_request` | `issue` | What the number names. |
@@ -176,7 +176,7 @@ The payload, version 2. Only `origin` is required.
   "version": 2,
   "runner": "small",
   "timeout_minutes": 30,
-  "model_complexity": "standard",
+  "model_complexity": "medium",
   "origin": { "repository": "Jahia/sandbox", "number": 12, "target": "issue" },
   "session_index": 1,
   "guard_run_id": 1234567890

@@ -142,7 +142,7 @@ describe('isDecision', () => {
 
   it.each([
     ['a runner that is not a name', { runner: ['self-hosted'] }],
-    ['an unknown complexity', { model_complexity: 'medium' }],
+    ['an unknown complexity', { model_complexity: 'standard' }],
     ['a timeout that is a string', { timeout_minutes: '25' }],
   ])('refuses %s', (_name, override) => {
     expect(isDecision({ ...DECISION, ...override })).toBe(false)

@@ -143,11 +143,9 @@ export const validatePayload = ({
     model = text('model', MODEL, 'opus')
   } else if (
     typeof complexityField !== 'string' ||
-    !/^(simple|standard|complex)$/.test(complexityField)
+    !/^(simple|medium|complex)$/.test(complexityField)
   ) {
-    return fail(
-      `model_complexity must be simple, standard or complex, got ${show(complexityField)}`,
-    )
+    return fail(`model_complexity must be simple, medium or complex, got ${show(complexityField)}`)
   } else {
     complexity = complexityField
   }

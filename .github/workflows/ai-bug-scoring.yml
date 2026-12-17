@@ -35,7 +35,7 @@ on:
         required: false
         default: 60
       complexity:
-        description: "The tier of the work this job runs: simple, standard or complex. The tier names the table of the AI_AGENT_MODELS organization variable and becomes the model the agent runs on."
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the AI_AGENT_MODELS organization variable and becomes the model the agent runs on."
         type: string
         required: false
         default: "complex"

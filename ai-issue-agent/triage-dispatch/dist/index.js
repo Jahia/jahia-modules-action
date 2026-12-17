@@ -30021,8 +30021,8 @@ const validatePayload = ({ payload: rawPayload, prompt, owner, serverUrl, }) => 
         model = text('model', MODEL, 'opus');
     }
     else if (typeof complexityField !== 'string' ||
-        !/^(simple|standard|complex)$/.test(complexityField)) {
-        return fail(`model_complexity must be simple, standard or complex, got ${show(complexityField)}`);
+        !/^(simple|medium|complex)$/.test(complexityField)) {
+        return fail(`model_complexity must be simple, medium or complex, got ${show(complexityField)}`);
     }
     else {
         complexity = complexityField;
@@ -30365,8 +30365,8 @@ const readTrigger = () => {
 };
 const readComplexity = () => {
     const value = core.getInput('model_complexity') || 'complex';
-    if (value !== 'simple' && value !== 'standard' && value !== 'complex') {
-        throw new Error(`model_complexity must be simple, standard or complex, got ${JSON.stringify(value)}`);
+    if (value !== 'simple' && value !== 'medium' && value !== 'complex') {
+        throw new Error(`model_complexity must be simple, medium or complex, got ${JSON.stringify(value)}`);
     }
     return value;
 };
@@ -30630,7 +30630,7 @@ const isDecision = (value) => isRecord(value) &&
     typeof value.runner === 'string' &&
     Number.isInteger(value.timeout_minutes) &&
     (value.model_complexity === 'simple' ||
-        value.model_complexity === 'standard' ||
+        value.model_complexity === 'medium' ||
         value.model_complexity === 'complex') &&
     typeof value.prompt_brief === 'string' &&
     typeof value.reason === 'string' &&

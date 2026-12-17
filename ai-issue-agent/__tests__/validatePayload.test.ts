@@ -72,7 +72,7 @@ describe('validatePayload, accepted payloads', () => {
   it('passes explicit fields through', () => {
     const outputs = run(
       valid({
-        model_complexity: 'standard',
+        model_complexity: 'medium',
         session_index: 3,
         guard_run_id: 123456,
         cortex_ref: 'feat/x',
@@ -84,7 +84,7 @@ describe('validatePayload, accepted payloads', () => {
     )
     expect(outputs).toMatchObject({
       model: '',
-      model_complexity: 'standard',
+      model_complexity: 'medium',
       session_index: '3',
       guard_run_id: '123456',
       cortex_ref: 'feat/x',
@@ -206,12 +206,12 @@ describe('validatePayload, refused payloads', () => {
     refuses(valid({ model: 7 }), 'model must be a string matching')
   })
 
-  it.each(['medium', 'opus', 'haiku'])(
+  it.each(['standard', 'opus', 'haiku'])(
     'refuses the complexity %p, which is not one of the three',
     (bad) => {
       refuses(
         valid({ model_complexity: bad }),
-        'model_complexity must be simple, standard or complex',
+        'model_complexity must be simple, medium or complex',
       )
     },
   )
@@ -221,7 +221,7 @@ describe('validatePayload, refused payloads', () => {
     (bad) => {
       refuses(
         valid({ model_complexity: bad }),
-        'model_complexity must be simple, standard or complex',
+        'model_complexity must be simple, medium or complex',
       )
     },
   )

@@ -36,7 +36,7 @@ export interface Decision {
   execution_repo: string
   // How demanding the task is. The payload carries it alone: the execution workflow resolves
   // the model from it, per harness, where the model names mean something.
-  model_complexity: 'simple' | 'standard' | 'complex'
+  model_complexity: 'simple' | 'medium' | 'complex'
   prompt_brief: string
   reason: string
   fallback_reason: string | null
@@ -55,7 +55,7 @@ export interface PlanInput {
   // dispatched session may not run longer than this.
   timeoutJobMinutes: number
   // The complexity of the fallback path today, which a fallback keeps.
-  defaultComplexity: 'simple' | 'standard' | 'complex'
+  defaultComplexity: 'simple' | 'medium' | 'complex'
   cortexRef: string
   owner: string
   serverUrl: string

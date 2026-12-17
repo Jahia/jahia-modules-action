@@ -19,7 +19,7 @@ outputs:
   model:
     description: 'Model a version 1 payload names, which pins the session (default opus). Empty on version 2, where the complexity drives the model the setup resolves.'
   model_complexity:
-    description: 'The tier a version 2 payload names: simple, standard or complex. Empty on version 1.'
+    description: 'The tier a version 2 payload names: simple, medium or complex. Empty on version 1.'
   issue_url:
     description: 'URL of the issue or pull request the session reports on'
   origin_repository:

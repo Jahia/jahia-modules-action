@@ -25,7 +25,7 @@ inputs:
     required: false
     default: '75'
   model_complexity:
-    description: 'Model complexity of the inline path today, which a fallback keeps: simple, standard or complex.'
+    description: 'Model complexity of the inline path today, which a fallback keeps: simple, medium or complex.'
     required: false
     default: 'complex'
   cortex_ref:

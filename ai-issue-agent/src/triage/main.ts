@@ -40,13 +40,13 @@ const readTrigger = (): Trigger => {
   return value
 }
 
-type Complexity = 'simple' | 'standard' | 'complex'
+type Complexity = 'simple' | 'medium' | 'complex'
 
 const readComplexity = (): Complexity => {
   const value = core.getInput('model_complexity') || 'complex'
-  if (value !== 'simple' && value !== 'standard' && value !== 'complex') {
+  if (value !== 'simple' && value !== 'medium' && value !== 'complex') {
     throw new Error(
-      `model_complexity must be simple, standard or complex, got ${JSON.stringify(value)}`,
+      `model_complexity must be simple, medium or complex, got ${JSON.stringify(value)}`,
     )
   }
   return value

@@ -49,10 +49,10 @@ on:
         required: false
         default: 60
       complexity:
-        description: "The tier of the work this job runs: simple, standard or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
         type: string
         required: false
-        default: "standard"
+        default: "medium"
       models_config:
         description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
         type: string
@@ -106,10 +106,10 @@ on:
         required: false
         default: 60
       complexity:
-        description: "The tier of the work this job runs: simple, standard or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
         type: string
         required: false
-        default: "standard"
+        default: "medium"
       models_config:
         description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
         type: string

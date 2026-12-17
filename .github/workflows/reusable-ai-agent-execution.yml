@@ -43,10 +43,10 @@ on:
         required: false
         default: ""
       complexity:
-        description: "The tier of the work this job runs: simple, standard or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on. The tier the payload names wins over it, so it applies to a payload that names none."
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on. The tier the payload names wins over it, so it applies to a payload that names none."
         type: string
         required: false
-        default: "standard"
+        default: "medium"
       models_config:
         description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
         type: string
