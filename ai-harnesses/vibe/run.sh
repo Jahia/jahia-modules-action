@@ -59,9 +59,12 @@ elif [ -n "${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_CLAUDE_CODE_
 fi
 export VIBE_HOME="$RUN_HOME"
 
-# --add-dir: log_dir lives outside the working directory, and a headless run refuses a path
-# outside its working directories, where the context of a duty and its result files land.
-ARGS=(--prompt-file "$PROMPT_FILE" --output streaming --output-dir "$LOG_DIR" --trust --add-dir "$LOG_DIR")
+# --add-dir: a headless run refuses a path outside its working directories. log_dir holds the
+# context of a duty and its result files; /tmp a Cypress log; ~/.cache the Cypress binary; the
+# workspace the checkout above cortex, which the agent names by its absolute path.
+ARGS=(--prompt-file "$PROMPT_FILE" --output streaming --output-dir "$LOG_DIR" --trust --add-dir "$LOG_DIR"
+  --add-dir /tmp --add-dir "$HOME/.cache")
+[ -n "${GITHUB_WORKSPACE:-}" ] && ARGS+=(--add-dir "$GITHUB_WORKSPACE")
 # ai-agent-run stops the session at BUDGET_MINUTES; --time-limit asks Vibe to close it itself a
 # minute earlier, so the end is orderly whenever Vibe honours it.
 if [ -n "${BUDGET_MINUTES:-}" ]; then
