@@ -145,6 +145,13 @@ const run = async (): Promise<void> => {
       serverUrl: process.env.GITHUB_SERVER_URL ?? 'https://github.com',
     })
 
+    core.startGroup('Dispatch payload')
+    core.info(JSON.stringify(plan.payload, null, 2))
+    core.endGroup()
+    core.startGroup('Prompt sent to the agent')
+    core.info(plan.prompt)
+    core.endGroup()
+
     const dispatched = await dispatchWorkflow({
       octokit: github.getOctokit(token),
       repository,
