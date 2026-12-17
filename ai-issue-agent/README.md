@@ -315,9 +315,10 @@ comment: `--delete-last` is denied. The skill edits the task comment by its id, 
 
 A pull request opens as a **draft**, and merging stays human-gated. Raw `gh pr create` stays
 denied. The Cortex tool `jahia-pr` commits the changes of a worktree under a
-Conventional-Commit title. Cortex renames that tool `cortex-pr`, and the allow list carries
-both names until the rename is complete. The Cortex skill then runs three writes itself, from the root of
-the Cortex checkout:
+Conventional-Commit title. Cortex renames that tool `cortex-pr`. The allow list carries both
+names until the rename merges in Cortex and a later pull request removes `jahia-pr`, as
+[#586](https://github.com/Jahia/jahia-modules-action/issues/586) states. The Cortex skill then
+runs three writes itself, from the root of the Cortex checkout:
 
 - `git -C sources/<name>@<slug> push -u origin <branch>`, never with force.
 - `gh-wrapper pr create --draft`. The `PreToolUse` hooks of Cortex run in this session, as in
