@@ -125,7 +125,7 @@ jobs:
     steps:
       - name: Select the bugs whose score field is empty
         id: select
-        uses: jahia/jahia-modules-action/ai-bug-scoring/select-bugs@v2
+        uses: jahia/jahia-modules-action/ai-bug-scoring/select-bugs@feat/ai-harness-selection
         with:
           github_token: ${{ secrets.GH_ISSUES_PRS_CHORES }}
           # fromJSON: number-typed dispatch inputs materialize as strings
@@ -155,7 +155,7 @@ jobs:
       contents: read
     steps:
       - name: Open the mTLS tunnel to the LiteLLM gateway
-        uses: jahia/jahia-modules-action/mtls-tunnel@v2
+        uses: jahia/jahia-modules-action/mtls-tunnel@feat/ai-harness-selection
         with:
           hosts: litellm-prod.int.jahia.com
           ca-url: ${{ vars.INFRAJAHIA_MTLS_CA_URL }}
@@ -168,7 +168,7 @@ jobs:
 
       - name: Set up the agent harness and the cortex checkout
         id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
+        uses: jahia/jahia-modules-action/ai-agent-setup@feat/ai-harness-selection
         with:
           harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ inputs.claude_code_version }}
@@ -184,7 +184,7 @@ jobs:
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
 
       - name: Score the bugs
-        uses: jahia/jahia-modules-action/ai-bug-scoring@v2
+        uses: jahia/jahia-modules-action/ai-bug-scoring@feat/ai-harness-selection
         with:
           bugs: ${{ needs.select-bugs.outputs.bugs }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -195,7 +195,7 @@ jobs:
       # The logs hold the tickets, the prompts, the agent streams, the factors and results.json.
       - name: Upload the scoring logs to GitHub
         if: always()
-        uses: jahia/jahia-modules-action/upload-artifact@v2
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "github"
           name: ai-bug-scoring-logs
@@ -204,7 +204,7 @@ jobs:
 
       - name: Upload the scoring logs to Jahia servers
         if: always()
-        uses: jahia/jahia-modules-action/upload-artifact@v2
+        uses: jahia/jahia-modules-action/upload-artifact@feat/ai-harness-selection
         with:
           destination: "jahia"
           name: ai-bug-scoring-${{ github.run_number }}-${{ github.run_attempt }}
