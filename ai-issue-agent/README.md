@@ -293,6 +293,16 @@ arbitrary forge writes (`gh api`, releases, workflows, secrets), force/mirror/de
 profile *uses* the write verbs is governed by the skill: only the Software Developer ships
 code.
 
+To reproduce a bug, or to capture screenshots and videos with Cypress, the agent starts a
+local Jahia in Docker. The cortex `jahia-env` skill runs `cortex-lab` and `jahia-provisioning`,
+and Cypress runs through `node`, `npx` or `yarn`. All of these are allowed, with `docker`.
+
+`docker`, `node`, `npx` and `yarn` run any code, and `GH_TOKEN` is in their environment. For
+example, `docker run` can start an image that holds `gh`, and `node -e` can call the GitHub
+API. The deny list matches the text of a command, so it refuses `gh api …`, but not
+`node -e "…"` that calls the same API. For these four commands, the deny list stops only the
+direct spellings. The real limit is the reach of the token, as for the issue writes below.
+
 Each rule of the allow and deny lists that names a cortex command also has a twin on the old path
 of the tool. For example, `gh-wrapper pr merge` has the twin
 `tools/gh-wrapper/bin/gh-wrapper pr merge`.
