@@ -282,6 +282,14 @@ close its task comment 10 minutes earlier, or a quarter of the wall clock below 
 with what it found and the step that remains. An agent stopped before that close leaves the
 thread with no answer.
 
+A headless session ends at the first reply that calls no tool, even with work left. The prompt
+says so, and on `vibe` the run also resumes such a session: when the CLI exits 0 with two
+minutes of the wall clock left, and the task comment is missing or still at `🔧 Working`, the
+`run.sh` of the harness resumes the same session with a short prompt to continue, at most three
+times ([`src/task-state.mjs`](run/src/task-state.mjs) reads the state). After the session, the
+run fails when the task comment is missing or still at `🔧 Working`, so the caller's failure
+note tells the thread instead of a green job with a stale comment.
+
 ## Profiles and the write path
 
 The session works as one of six SDLC profiles — Product Owner, Engineering Manager, Software

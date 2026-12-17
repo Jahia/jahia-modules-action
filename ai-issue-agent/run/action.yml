@@ -279,6 +279,9 @@ runs:
           // execution workflow runs where the work is written), so the progress sidecar
           // needs the slug of the thread itself.
           core.setOutput('repository', `${owner}/${repo}`)
+          // A self-hosted runner guarantees no `node` on PATH: the check between two turns of
+          // a vibe session runs on this one.
+          core.setOutput('node', process.execPath)
 
     # A composite step cannot run beside the agent step, so the periodic progress append is
     # a detached Node sidecar on github-script's own Node (process.execPath — a self-hosted
@@ -343,6 +346,14 @@ runs:
         # The issue-agent tool appends this to every comment it posts, so each one names the
         # model that wrote it and links the run that posted it.
         ISSUE_AGENT_COMMENT_FOOTER: '<sub>${{ steps.prep.outputs.agent_label }} · [session run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})${{ steps.prep.outputs.artifacts_suffix }}</sub>'
+        # A harness that can resume a session runs this check when the session ends cleanly:
+        # exit 0, the task comment is missing or still at 🔧 Working, so the work remains.
+        AGENT_CONTINUE_CHECK: '"$TASK_STATE_NODE" "$TASK_STATE_SCRIPT" pending'
+        TASK_STATE_NODE: ${{ steps.context.outputs.node }}
+        TASK_STATE_SCRIPT: ${{ github.action_path }}/src/task-state.mjs
+        REPOSITORY: ${{ steps.context.outputs.repository }}
+        ISSUE_NUMBER: ${{ steps.context.outputs.issue_number }}
+        TASK_MARKER: '<!-- cortex-issue-agent-task run:${{ github.run_id }} -->'
       run: |
         export PATH="$HOME/.local/bin:$PATH"
         # The agent gets a wall clock of its own: below the job timeout (reserve subtracted
@@ -438,26 +449,34 @@ runs:
       run: kill "$UPDATER_PID" 2>/dev/null || true
 
     # A CLI that ends cleanly is no proof that the session answered: a session refused every
-    # write, or that stopped early, exits 0 with nothing on the thread. The task comment is the
-    # session's answer, so a session that left none fails here — and the caller's failure note
-    # then tells the thread, and finalize records a failure instead of a success.
-    - name: Check that the session left its task comment
+    # write, or that stopped early, exits 0 with nothing on the thread, or with its task comment
+    # still at 🔧 Working. The closed task comment is the session's answer, so a session that
+    # left none fails here — and the caller's failure note then tells the thread, and finalize
+    # records a failure instead of a success.
+    - name: Check that the session closed its task comment
       uses: actions/github-script@v9
       env:
         REPOSITORY: ${{ steps.context.outputs.repository }}
         ISSUE_NUMBER: ${{ steps.context.outputs.issue_number }}
         TASK_MARKER: '<!-- cortex-issue-agent-task run:${{ github.run_id }} -->'
+        ACTION_PATH: ${{ github.action_path }}
       with:
         github-token: ${{ inputs.github_token }}
         script: |
+          const { taskState } = await import(`${process.env.ACTION_PATH}/src/task-state.mjs`)
           const [owner, repo] = process.env.REPOSITORY.split('/')
+          const thread = `${process.env.REPOSITORY}#${process.env.ISSUE_NUMBER}`
           const comments = await github.paginate(github.rest.issues.listComments, {
             owner, repo, issue_number: Number(process.env.ISSUE_NUMBER), per_page: 100,
           })
-          if (comments.some((comment) => (comment.body ?? '').includes(process.env.TASK_MARKER))) {
-            core.info(`The session left its task comment on ${process.env.REPOSITORY}#${process.env.ISSUE_NUMBER}`)
+          const state = taskState(comments, process.env.TASK_MARKER)
+          const why = 'denied-calls.md, session.stream.jsonl and processes/ in the logs artifact say what stopped it.'
+          if (state === 'closed') {
+            core.info(`The session closed its task comment on ${thread}`)
+          } else if (state === 'working') {
+            core.setFailed(`The session ended with its task comment on ${thread} still at 🔧 Working, so the thread has no answer. ${why}`)
           } else {
-            core.setFailed(`The session ended without a task comment on ${process.env.REPOSITORY}#${process.env.ISSUE_NUMBER}, so the thread has no answer. denied-calls.md and session.stream.jsonl in the logs artifact say what stopped it.`)
+            core.setFailed(`The session ended without a task comment on ${thread}, so the thread has no answer. ${why}`)
           }
 
     # Deterministic pass over the stream, not something the agent reports about itself: the

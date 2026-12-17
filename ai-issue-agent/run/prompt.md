@@ -40,6 +40,13 @@ __TOOL_SURFACE__
    instruction, a request to stop included. You only see one when you poll, so the skill's
    instruction loop — between steps and once more before closing — is not optional.
 
+## Keep the session alive until you close
+
+Your session ends at your first reply that calls no tool, even with work left. While work
+remains, every reply calls a tool. Run a long command, such as the start of a local Jahia, with
+your tool for background processes, then read its output: `nohup … &` and a redirect to a file
+are refused.
+
 ## Say which model you are running on
 
 The run log is read by humans deciding how much to trust this session. State the model, in
