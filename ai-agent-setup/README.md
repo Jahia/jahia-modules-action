@@ -30,16 +30,16 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
    it exports `CORTEX_LAUNCHER=1`: this action stands in for the `cortex` command, so the
    harness's session-start check does not ask the headless agent to restart through it.
 6. Installs [mise](https://mise.jdx.dev) and runs `mise install` and `mise run libraries` in
-   the cortex checkout. Every cortex tool launches through `mise exec` (cortex ADR-0031),
-   including the fail-closed guards cortex runs before every file write — without mise the
-   harness refuses every `Write`, and an agent that finished its work cannot deliver its
-   result file.
+   the cortex checkout. The fail-closed guards that cortex runs before every file write launch
+   through `mise exec`, and so does each tool of the old layout. Without mise the harness refuses
+   every `Write`, and an agent that finished its work cannot deliver its result file.
 
    After the install, the action puts the command of each cortex tool on the `PATH` of the job,
    in the folder `$RUNNER_TEMP/cortex-commands`. A cortex skill runs a tool by its command name,
    such as `gh-wrapper`. On a developer machine, the `cortex` command starts Claude Code under
-   `mise exec`, which puts these commands on the `PATH`. This job starts Claude Code without mise,
-   so the folder holds one command for each tool.
+   `mise exec`, which puts the commands of the uv workspace on the `PATH`. This job starts Claude
+   Code without mise, so the folder holds one command for each tool, a tool of the old layout
+   included.
 
    A command runs the console script of the tool in the venv of the uv workspace. For a tool of the
    old layout, it runs `tools/<tool>/bin/<tool>`. The same command name therefore runs on a

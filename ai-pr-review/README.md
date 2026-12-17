@@ -388,6 +388,9 @@ skips the trail, and prints a `No review trail` warning, in these cases:
 - The checkout has no origin, or its origin is not the repository of the pull request. A runner
   that keeps its files can hold the checkout of another repository in the directory.
 
+When `pr-review trail --next-round` fails or prints no round, the run records no round and adds no
+row. The prep step then prints a `No review round` warning with the exit status of the command.
+
 ## Determinism & observability
 
 - Trigger filtering, the eligibility guard, and prompt construction are plain code; the

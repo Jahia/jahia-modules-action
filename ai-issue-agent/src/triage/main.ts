@@ -72,7 +72,6 @@ const run = async (): Promise<void> => {
 
     const started = Date.now()
     const result = await runDecide({
-      // ai-agent-setup puts the command of each cortex tool on the PATH.
       command: 'jahia-ai-triage',
       args: [
         'decide',

@@ -30370,7 +30370,6 @@ const run = async () => {
         (0, node_fs_1.writeFileSync)(contextPath, JSON.stringify((0, context_1.buildContext)(parsed, trigger)));
         const started = Date.now();
         const result = await (0, runDecide_1.runDecide)({
-            // ai-agent-setup puts the command of each cortex tool on the PATH.
             command: 'jahia-ai-triage',
             args: [
                 'decide',

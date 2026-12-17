@@ -290,6 +290,12 @@ arbitrary forge writes (`gh api`, releases, workflows, secrets), force/mirror/de
 profile *uses* the write verbs is governed by the skill: only the Software Developer ships
 code.
 
+Each rule of the allow and deny lists that names a cortex command also has a twin on the old path
+of the tool. For example, `gh-wrapper pr merge` has the twin
+`tools/gh-wrapper/bin/gh-wrapper pr merge`.
+The old path is the layout of a cortex older than `v0.9.0`, and of the `jahia-*` tools until they
+move to the uv workspace. [`ai-agent-setup`](../ai-agent-setup) puts each command on the `PATH`.
+
 A person may ask the agent for a new issue, or for a place on a board. The agent runs `gh-wrapper issue create`, which keeps the duplicate check, then `gh-wrapper project item-add` and `project item-edit`. It never answers such a request with a draft for a person to paste.
 
 The agent may also close its issue, through `gh-wrapper issue close` and as completed only, when
