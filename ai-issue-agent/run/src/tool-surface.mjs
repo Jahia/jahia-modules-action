@@ -44,7 +44,7 @@ export const renderToolSurface = (allowedTools, disallowedTools) => {
     'also been given. On these three points THIS section wins — it is what the CLI enforces:',
     '',
     '- A cortex tool runs by its command name, such as `gh-wrapper` or `jahia-pr`. The list',
-    '  also names its old path, `tools/<tool>/bin/<tool>`, for an older cortex: run the name.',
+    '  also names its old path, `tools/<tool>/bin/<tool>`, which a cortex skill may name: run the name.',
     '- cortex routes every `gh` write through `gh-wrapper`, and the list',
     '  above carries the reads under both gh spellings but the writes under the wrapper alone:',
     '  `issue comment`, `issue edit`, `issue create`, `project item-add`, `project item-edit`,',

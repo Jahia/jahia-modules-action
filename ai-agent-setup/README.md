@@ -39,12 +39,22 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
    in the folder `$RUNNER_TEMP/cortex-commands`. A cortex skill runs a tool by its command name,
    such as `gh-wrapper`. On a developer machine, the `cortex` command starts Claude Code under
    `mise exec`, which puts these commands on the `PATH`. This job starts Claude Code without mise,
-   so the folder holds one link for each tool.
+   so the folder holds one command for each tool.
 
-   A link points at the command of the tool in the venv of the uv workspace. For a tool of the old
-   layout, the link points at `tools/<tool>/bin/<tool>`. The same command name therefore runs on a
-   `cortex_ref` of either layout. The folder holds no `python3`, so a later step of the job keeps
-   the `python3` of the runner.
+   A command runs the console script of the tool in the venv of the uv workspace. For a tool of the
+   old layout, it runs `tools/<tool>/bin/<tool>`. The same command name therefore runs on a
+   `cortex_ref` of either layout. Each command is a script that runs the tool with `exec`, so the
+   tool reads its own path and finds its `lib/` folder from it. The folder holds no `python3`, so a
+   later step of the job keeps the `python3` of the runner.
+
+   The step fails in two cases:
+
+   - The checkout is a uv workspace, and mise names no venv with a `bin/` folder.
+   - A `deny` or `ask` rule of the cortex settings names a tool by its path
+     `tools/<tool>/bin/<tool>` alone, as in a cortex older than v0.9.0. The agent runs the tool by
+     its command name, which that rule does not match.
+
+   A folder under `tools/` with no command gets a warning that names it.
 7. Prepares the `cortex-secret-mask` mod of the cortex checkout: exports its path as
    `CORTEX_MASK_MOD_DIR`, adds the folder of `gitleaks` to the `PATH`, and runs the tests of
    the mod. [Credentials in the output of a tool](#credentials-in-the-output-of-a-tool) states

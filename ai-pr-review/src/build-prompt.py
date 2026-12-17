@@ -199,7 +199,7 @@ surface += [
     '  file again.',
     '  `python3 -m json.tool` runs on the review file, in the one form that the list names.',
     '- A cortex tool runs by its command name, such as `pr-review` or `gh-wrapper`, never by a',
-    '  path. The list also names its old path, `tools/<tool>/bin/<tool>`, for an older cortex.',
+    '  path. The list also names its old path, `tools/<tool>/bin/<tool>`, which a cortex skill may name.',
     '- cortex routes every `gh` write through `gh-wrapper`. You make no',
     '  write, and the list above carries the reads under both gh spellings, so either route',
     '  works. Use the one the list names; never retry a denied call through the other.',

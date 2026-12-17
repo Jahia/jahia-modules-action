@@ -262,7 +262,7 @@ runs:
         echo "::endgroup::"
 
     # A cortex skill runs a tool by its command name, such as `gh-wrapper`. The README of
-    # ai-agent-setup states why this step links the tools into a folder of their own.
+    # ai-agent-setup states why this step writes the commands into a folder of their own.
     - name: Put the commands of the cortex tools on the PATH
       shell: bash
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
@@ -271,18 +271,48 @@ runs:
         COMMANDS="$RUNNER_TEMP/cortex-commands"
         mkdir -p "$COMMANDS"
         VENV=$(mise exec -- printenv VIRTUAL_ENV) || VENV=""
+        if { [ -z "$VENV" ] || ! [ -d "$VENV/bin" ]; } && grep -q '^\[tool\.uv\.workspace\]' pyproject.toml 2>/dev/null; then
+          echo "::error title=No venv of the cortex tools::mise names no venv with a bin folder in $PWD (VIRTUAL_ENV=$VENV), and the tools of the uv workspace run from it"
+          exit 1
+        fi
+        # The agent runs a tool by its command name, which a rule on tools/<tool>/bin/<tool> does not match.
+        OLD_RULES=$(python3 - <<'EOF'
+        import json, os, re
+        settings = {}
+        if os.path.exists('.claude/settings.json'):
+            with open('.claude/settings.json', encoding='utf-8') as fh:
+                settings = json.load(fh)
+        permissions = settings.get('permissions', {})
+        rules = permissions.get('deny', []) + permissions.get('ask', [])
+        old = [rule for rule in rules if re.sub(r'^Bash\(tools/[^/]+/bin/', 'Bash(', rule) not in rules]
+        print(', '.join(old))
+        EOF
+        )
+        if [ -n "$OLD_RULES" ]; then
+          echo "::error title=Cortex rules on an old tool path::$OLD_RULES: the cortex settings name these tools by their old path alone, and the agent runs each tool by its command name"
+          exit 1
+        fi
+        MISSING=""
         for TOOL in tools/*/; do
           NAME=$(basename "$TOOL")
           # A project of the uv workspace, then the old layout tools/<tool>/bin/<tool>.
-          for ENTRY in ${VENV:+"$VENV/bin/$NAME"} "$PWD/tools/$NAME/bin/$NAME"; do
-            if [ -f "$ENTRY" ] && [ -x "$ENTRY" ]; then
-              ln -sfn "$ENTRY" "$COMMANDS/$NAME"
-              break
-            fi
-          done
+          ENTRY="$VENV/bin/$NAME"
+          if [ -z "$VENV" ] || ! [ -f "$ENTRY" ] || ! [ -x "$ENTRY" ]; then
+            ENTRY="$PWD/tools/$NAME/bin/$NAME"
+          fi
+          if [ -f "$ENTRY" ] && [ -x "$ENTRY" ]; then
+            # exec keeps the path of the entry, from which a tool finds its lib/.
+            printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$ENTRY" > "$COMMANDS/$NAME"
+            chmod +x "$COMMANDS/$NAME"
+          else
+            MISSING="$MISSING $NAME"
+          fi
         done
+        if [ -n "$MISSING" ]; then
+          echo "::warning title=Cortex tools with no command::No command runs$MISSING, so an agent that calls one gets command not found"
+        fi
         echo "$COMMANDS" >> "$GITHUB_PATH"
-        echo "Linked $(find "$COMMANDS" -mindepth 1 | wc -l) cortex commands into $COMMANDS"
+        echo "Wrote $(find "$COMMANDS" -mindepth 1 | wc -l) cortex commands into $COMMANDS"
 
     # The cortex-secret-mask mod masks a credential in the output of a tool before the model
     # reads it. The README of ai-agent-setup states what it covers and when a step warns.
