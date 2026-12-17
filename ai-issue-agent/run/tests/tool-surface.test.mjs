@@ -19,6 +19,10 @@ test('the surface tells the agent to run a cortex tool by its command name', () 
   assert.match(surface, /tools\/<tool>\/bin\/<tool>/)
 })
 
+test('the surface names the commit tool of cortex by its old and its new name', () => {
+  assert.match(surface, /`jahia-pr` or `cortex-pr` makes the commit/)
+})
+
 test('the surface tells the agent to write files with the Write tool, never a redirect', () => {
   assert.match(surface, /redirect is always refused/)
   assert.match(surface, /Write or Edit tool/)
