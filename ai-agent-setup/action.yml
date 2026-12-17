@@ -1,35 +1,27 @@
 name: AI Agent Setup
-description: Install the Claude Code CLI on a self-hosted runner, point it at the Jahia LiteLLM gateway (or at Anthropic, with an OAuth token), and clone the cortex agentic harness
+description: Install an agent harness on a self-hosted runner — Claude Code (default) or Mistral Vibe — point it at the Jahia LiteLLM gateway (or at its vendor, with an opt-in credential), and clone the cortex agentic harness
 
 inputs:
-  claude_code_version:
-    description: 'Claude Code version to install (a specific version like 2.1.89, or "stable" / "latest")'
+  harness:
+    description: 'Agent harness to install: the name of a directory of ai-harnesses/, "claude-code" (default) or "vibe". A workflow resolves it as `inputs.harness || vars.AI_AGENT_HARNESS || ''claude-code''`, because a composite action cannot read the vars context itself. The action exports it as the AGENT_HARNESS job environment variable, which ai-agent-run and the dedicated duties follow.'
     required: false
-    default: 'stable'
-  claude_code_oauth_token:
-    description: 'Opt-in. A Claude subscription OAuth token, from `claude setup-token`. When set, Claude Code talks to Anthropic with it and the gateway inputs are ignored. Leave it empty to use the gateway.'
-    required: false
-    default: ''
+    default: 'claude-code'
   anthropic_base_url:
-    description: 'Base URL of the Anthropic-compatible gateway (LiteLLM). Required unless claude_code_oauth_token is set.'
+    description: 'Base URL of the LiteLLM gateway, whichever harness talks to it. Required unless the harness''s opt-in credential (claude_code_oauth_token or vibe_mistral_api_key) is set.'
     required: false
     default: ''
   anthropic_auth_token:
-    description: 'Auth token for the gateway. Required unless claude_code_oauth_token is set.'
+    description: 'Auth token for the gateway, whichever harness talks to it. Required unless the harness''s opt-in credential is set.'
     required: false
     default: ''
-  default_opus_model:
-    description: 'Model served by the gateway for the "opus" alias'
+  models_config:
+    description: 'The model policy of both harnesses, as one JSON object: a key per harness, each mapping the complexity tiers simple, medium and complex to model names. A workflow resolves it as `inputs.models_config || vars.AI_AGENT_MODELS || ''''`, because a composite action cannot read the vars context itself. Example: {"claude-code": {"simple": "model-a", "medium": "model-a", "complex": "model-b"}, "vibe": {"simple": "model-a", "medium": "model-b", "complex": "model-b"}}. Required for harness "vibe" (it runs on a named model); for harness "claude-code" empty leaves the installed CLI''s own model aliases unset, so its default model answers.'
     required: false
     default: ''
-  default_sonnet_model:
-    description: 'Model served by the gateway for the "sonnet" alias'
+  complexity:
+    description: 'The tier of the work this job runs: simple, medium or complex. The tier names the table of models_config and becomes the AGENT_MODEL environment variable of the job, which ai-agent-run and the duties pass to the CLI as --model. The tier names stay stable while the model names of the variable evolve; ai-agent-run''s model input still pins one model verbatim and wins over the tier.'
     required: false
-    default: ''
-  default_haiku_model:
-    description: 'Model served by the gateway for the "haiku" alias'
-    required: false
-    default: ''
+    default: 'medium'
   cortex_repository:
     description: 'Repository holding the cortex agentic harness'
     required: false
@@ -49,112 +41,174 @@ inputs:
   github_token:
     description: 'Token able to clone the cortex repository'
     required: true
+  skip_smoke_tests:
+    description: 'When "true", skip the smoke tests of the harness: real model round trips that take seconds to minutes on a slow gateway, so a caller whose next step is itself a model call can drop them. Default "false" runs them.'
+    required: false
+    default: 'false'
+  # Claude Code
+  claude_code_version:
+    description: 'Claude Code version to install (a specific version like 2.1.89, or "stable" / "latest")'
+    required: false
+    default: 'stable'
+  claude_code_oauth_token:
+    description: 'Opt-in. A Claude subscription OAuth token, from `claude setup-token`. When set, Claude Code talks to Anthropic with it and the gateway inputs are ignored. Leave it empty to use the gateway.'
+    required: false
+    default: ''
   reuse_installed_claude_code:
     description: 'When "true" and a claude binary is already on the runner, skip the download if it matches claude_code_version: a pinned version must equal it, while "stable" or "latest" accepts whatever is installed (a runner image that bakes the CLI). Default "false" always installs.'
     required: false
     default: 'false'
-  skip_smoke_tests:
-    description: 'When "true", skip the two model smoke tests (the hello world and the cortex-selftest check). Each is a real model round trip that takes seconds to minutes on a slow gateway, so a caller whose next step is itself a model call can drop them. Default "false" runs both.'
+  # Vibe
+  vibe_version:
+    description: 'Version of the mistral-vibe package to install (a pip version like 3.1.4, or "latest")'
     required: false
-    default: 'false'
+    default: 'latest'
+  vibe_mistral_api_key:
+    description: 'A Mistral API key: Vibe then talks to the Mistral API at vibe_mistral_base_url with it and the gateway inputs are ignored, the way claude_code_oauth_token short-circuits the gateway for Claude Code. The reusable workflows pass the AI_MISTRAL_AUTH_TOKEN secret. Empty, Vibe uses the gateway.'
+    required: false
+    default: ''
+  vibe_mistral_base_url:
+    description: 'Base URL of the Mistral API that vibe_mistral_api_key reaches, with no /v1. The reusable workflows pass the AI_MISTRAL_BASE_URL variable. Empty means https://api.mistral.ai.'
+    required: false
+    default: ''
+  # Deprecated inputs of v2 written before models_config, kept so such a caller runs unchanged.
+  default_opus_model:
+    description: 'Deprecated: use models_config. The model behind the opus alias of Claude Code, read only when models_config is empty.'
+    required: false
+    default: ''
+  default_sonnet_model:
+    description: 'Deprecated: use models_config. The model behind the sonnet alias of Claude Code, read only when models_config is empty.'
+    required: false
+    default: ''
+  default_haiku_model:
+    description: 'Deprecated: use models_config. The model behind the haiku alias of Claude Code, read only when models_config is empty.'
+    required: false
+    default: ''
 
 outputs:
   cortex_path:
     description: 'Absolute path of the cortex checkout'
     value: ${{ steps.paths.outputs.cortex_path }}
+  harness:
+    description: 'The harness that was installed'
+    value: ${{ steps.paths.outputs.harness }}
+  agent_version:
+    description: 'Version of the agent CLI that was installed, as the CLI prints it'
+    value: ${{ steps.paths.outputs.agent_version }}
   claude_version:
-    description: 'Version of the Claude Code CLI that was installed'
-    value: ${{ steps.paths.outputs.claude_version }}
+    description: 'Deprecated: the same value as agent_version, kept for callers that read it before the harness switch'
+    value: ${{ steps.paths.outputs.agent_version }}
 
+# Each step below is common to every harness. What differs lives in ai-harnesses/<harness>/, whose
+# README states the contract of its phase scripts.
 runs:
   using: 'composite'
   steps:
-    - name: Install Claude Code CLI
+    # Fail on a typo before anything installs: every later step trusts this directory.
+    - name: Resolve the harness
+      id: harness
       shell: bash
       env:
-        WANTED_VERSION: ${{ inputs.claude_code_version }}
-        REUSE_INSTALLED: ${{ inputs.reuse_installed_claude_code }}
+        HARNESS: ${{ inputs.harness }}
       run: |
-        export PATH="$HOME/.local/bin:$PATH"
-        if [ "$REUSE_INSTALLED" = "true" ] && command -v claude >/dev/null; then
-          # `claude --version` prints "<version> (Claude Code)".
-          HAVE_VERSION=$(claude --version 2>/dev/null | awk '{print $1}') || HAVE_VERSION=""
-          if [ -z "$HAVE_VERSION" ]; then
-            REUSE=false
-          else
-            case "$WANTED_VERSION" in
-              stable|latest|"") REUSE=true ;;
-              *) [ "$HAVE_VERSION" = "$WANTED_VERSION" ] && REUSE=true || REUSE=false ;;
-            esac
-          fi
-          if [ "$REUSE" = "true" ]; then
-            echo "Claude Code CLI $HAVE_VERSION already installed, reused (wanted: ${WANTED_VERSION:-stable})"
-            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-            exit 0
-          fi
-          echo "Installed Claude Code CLI (${HAVE_VERSION:-unreadable}) is not the wanted ${WANTED_VERSION:-stable}: installing it"
-        fi
-        echo "Installing Claude Code CLI (${WANTED_VERSION:-stable})"
-        curl -fsSL https://claude.ai/install.sh | bash -s -- ${WANTED_VERSION}
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        DIR=$(bash "$GITHUB_ACTION_PATH/../ai-harnesses/resolve.sh" "$HARNESS")
+        echo "Agent harness: $HARNESS ($DIR)"
+        echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+        echo "AGENT_HARNESS=$HARNESS" >> "$GITHUB_ENV"
 
-    - name: Configure Claude Code credentials
+    # One place reads the model policy: the tiers of the JSON become the job environment, so every
+    # later step — the install phase, the duties, ai-agent-run — names no model of its own.
+    - name: Resolve the models
       shell: bash
       env:
-        OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
-        GATEWAY_URL: ${{ inputs.anthropic_base_url }}
-        GATEWAY_TOKEN: ${{ inputs.anthropic_auth_token }}
+        MODELS_CONFIG: ${{ inputs.models_config }}
+        HARNESS: ${{ inputs.harness }}
+        COMPLEXITY: ${{ inputs.complexity }}
+        DEPRECATED_OPUS_MODEL: ${{ inputs.default_opus_model }}
+        DEPRECATED_SONNET_MODEL: ${{ inputs.default_sonnet_model }}
+        DEPRECATED_HAIKU_MODEL: ${{ inputs.default_haiku_model }}
       run: |
-        {
-          echo "DISABLE_AUTOUPDATER=1"
-          # A CI job runs on an ephemeral runner, so nothing an agent writes to its auto memory
-          # is read again. Left on, the agent spends turns, and wall clock, on saving notes and
-          # a memory index that the next runner never sees.
-          echo "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"
-        } >> "$GITHUB_ENV"
-        if [ -n "$OAUTH_TOKEN" ]; then
-          # The opt-in path: a repository that holds a subscription OAuth token talks to
-          # Anthropic with it, and nothing of the gateway is exported. ANTHROPIC_AUTH_TOKEN and
-          # ANTHROPIC_API_KEY both outrank CLAUDE_CODE_OAUTH_TOKEN, and the documentation does
-          # not say that an empty value counts as unset, so the variables are left out
-          # altogether. The model aliases then resolve to the newest models of Anthropic.
-          case "$OAUTH_TOKEN" in
-            *$'\n'*|*$'\r'*)
-              echo "::error::claude_code_oauth_token holds a line break, so it cannot be a token"
-              exit 1 ;;
-          esac
-          echo "::add-mask::$OAUTH_TOKEN"
-          echo "CLAUDE_CODE_OAUTH_TOKEN=$OAUTH_TOKEN" >> "$GITHUB_ENV"
-          if [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
-            echo "::warning title=Competing credential::ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set in this job and outranks the OAuth token, so Claude Code will not use the token"
-          fi
-          echo "::notice title=Claude Code credentials::Claude Code uses the CLAUDE_CODE_OAUTH_TOKEN of this repository and talks to Anthropic directly. The LiteLLM gateway is not used."
+        RESOLVED=$(python3 - "$MODELS_CONFIG" "$HARNESS" "$COMPLEXITY" <<'EOF'
+        import json, os, sys
+        raw, harness, complexity = sys.argv[1], sys.argv[2], sys.argv[3]
+        # Errors go to stderr: stdout is captured by the command substitution as the assignments.
+        def fail(title, message):
+            print(f'::error title={title}::{message}', file=sys.stderr)
+            sys.exit(1)
+        if not raw:
+            if harness == 'vibe':
+                fail('No model policy',
+                     "harness 'vibe' runs on a named model: give ai-agent-setup a models_config "
+                     "(the AI_AGENT_MODELS organization variable in the reusable workflows)")
+            deprecated = {alias: os.environ.get(f'DEPRECATED_{alias}_MODEL', '').strip()
+                          for alias in ('OPUS', 'SONNET', 'HAIKU')}
+            if any(deprecated.values()):
+                print('::warning::default_opus_model, default_sonnet_model and default_haiku_model '
+                      'are deprecated: pass models_config instead', file=sys.stderr)
+                for alias, model in deprecated.items():
+                    if model:
+                        print(f'ALIAS_{alias}_MODEL={model}')
+                sys.exit(0)
+            print('::warning::No models_config: the installed CLI keeps its own model aliases, '
+                  'so its default model answers', file=sys.stderr)
+            sys.exit(0)
+        try:
+            policy = json.loads(raw)
+        except ValueError as e:
+            fail('models_config is malformed', f'the model policy is not valid JSON: {e}')
+        section = policy.get(harness) if isinstance(policy, dict) else None
+        if not isinstance(section, dict):
+            fail('models_config lacks a harness section', f"no '{harness}' key in the model policy")
+        tiers = {}
+        for tier in ('simple', 'medium', 'complex'):
+            model = section.get(tier)
+            if not isinstance(model, str) or not model.strip():
+                fail('models_config lacks a tier', f"the '{harness}' section has no '{tier}' model")
+            tiers[tier] = model.strip()
+        if complexity not in tiers:
+            fail('Unknown complexity', f"'{complexity}' is not one of simple, medium, complex")
+        print(f"AGENT_MODEL={tiers[complexity]}")
+        if harness == 'claude-code':
+            # The tier names of Claude Code's three model aliases, so its own internal routing
+            # (helper calls on haiku, hard reasoning on opus) follows the same policy.
+            print(f"ALIAS_HAIKU_MODEL={tiers['simple']}")
+            print(f"ALIAS_SONNET_MODEL={tiers['medium']}")
+            print(f"ALIAS_OPUS_MODEL={tiers['complex']}")
+        elif harness == 'vibe':
+            # Vibe declares its allowed models in one list; the tier of the run picks the active one.
+            # Vibe reads VIBE_ALLOWED_MODELS itself as its allowed_models setting, a JSON list.
+            print('VIBE_ALLOWED_MODELS=' + json.dumps(list(dict.fromkeys(tiers.values())), separators=(',', ':')))
+        EOF
+        ) || exit 1
+        if [ -n "$RESOLVED" ]; then
+          printf '%s\n' "$RESOLVED" | tee -a "$GITHUB_ENV"
+        fi
+
+    - name: Install the agent harness
+      shell: bash
+      env:
+        HARNESS_DIR: ${{ steps.harness.outputs.dir }}
+        INPUT_CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+        INPUT_CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
+        INPUT_REUSE_INSTALLED_CLAUDE_CODE: ${{ inputs.reuse_installed_claude_code }}
+        INPUT_VIBE_VERSION: ${{ inputs.vibe_version }}
+        INPUT_VIBE_MISTRAL_API_KEY: ${{ inputs.vibe_mistral_api_key }}
+        INPUT_VIBE_MISTRAL_BASE_URL: ${{ inputs.vibe_mistral_base_url }}
+        INPUT_ANTHROPIC_BASE_URL: ${{ inputs.anthropic_base_url }}
+        INPUT_ANTHROPIC_AUTH_TOKEN: ${{ inputs.anthropic_auth_token }}
+      run: bash "$HARNESS_DIR/install.sh"
+
+    # The install phase exports AGENT_USES_GATEWAY: an opt-in vendor credential has no gateway to reach.
+    - name: Verify gateway connectivity
+      shell: bash
+      env:
+        GATEWAY_URL: ${{ inputs.anthropic_base_url }}
+      run: |
+        if [ "${AGENT_USES_GATEWAY:-true}" != "true" ]; then
+          echo "The harness talks to its vendor directly: no gateway to check"
           exit 0
         fi
-        if [ -z "$GATEWAY_URL" ] || [ -z "$GATEWAY_TOKEN" ]; then
-          echo "::error::No Claude Code credentials: set claude_code_oauth_token, or both anthropic_base_url and anthropic_auth_token"
-          exit 1
-        fi
-        {
-          echo "ANTHROPIC_BASE_URL=${{ inputs.anthropic_base_url }}"
-          echo "ANTHROPIC_AUTH_TOKEN=${{ inputs.anthropic_auth_token }}"
-        } >> "$GITHUB_ENV"
-        if [ -n "${{ inputs.default_opus_model }}" ]; then
-          echo "ANTHROPIC_DEFAULT_OPUS_MODEL=${{ inputs.default_opus_model }}" >> "$GITHUB_ENV"
-        fi
-        if [ -n "${{ inputs.default_sonnet_model }}" ]; then
-          echo "ANTHROPIC_DEFAULT_SONNET_MODEL=${{ inputs.default_sonnet_model }}" >> "$GITHUB_ENV"
-        fi
-        if [ -n "${{ inputs.default_haiku_model }}" ]; then
-          echo "ANTHROPIC_DEFAULT_HAIKU_MODEL=${{ inputs.default_haiku_model }}" >> "$GITHUB_ENV"
-        fi
-
-    - name: Verify gateway connectivity
-      # The opt-in OAuth path does not use the gateway, so it has nothing to reach.
-      if: inputs.claude_code_oauth_token == ''
-      shell: bash
-      run: |
-        GATEWAY_HOST=$(echo "${{ inputs.anthropic_base_url }}" | sed -E 's|^[a-z]+://([^/:]+).*|\1|')
+        GATEWAY_HOST=$(echo "$GATEWAY_URL" | sed -E 's|^[a-z]+://([^/:]+).*|\1|')
         echo "Gateway host: $GATEWAY_HOST"
         if ! getent hosts "$GATEWAY_HOST" > /dev/null; then
           echo "::error::Cannot resolve gateway host '$GATEWAY_HOST' from this runner (is the tunnel to internal services up?)"
@@ -170,7 +224,7 @@ runs:
           done
           exit 1
         fi
-        HTTP_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "${{ inputs.anthropic_base_url }}") || HTTP_CODE="000"
+        HTTP_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "$GATEWAY_URL") || HTTP_CODE="000"
         echo "Gateway responded with HTTP $HTTP_CODE"
         if [ "$HTTP_CODE" = "000" ]; then
           echo "::error::Gateway host '$GATEWAY_HOST' resolves but the gateway is unreachable"
@@ -186,80 +240,18 @@ runs:
         path: ${{ inputs.cortex_path }}
         persist-credentials: false
 
-    - name: Configure the cortex harness environment
+    - name: Prepare the harness in the cortex checkout
       shell: bash
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
       env:
-        CORTEX_TELEMETRY_TOKEN: ${{ inputs.cortex_telemetry_token }}
+        HARNESS_DIR: ${{ steps.harness.outputs.dir }}
+        INPUT_CORTEX_TELEMETRY_TOKEN: ${{ inputs.cortex_telemetry_token }}
       run: |
-        # This step stands in for the cortex launcher, so the harness's session-start check that a
-        # session started through the cortex command must not ask a headless prompt to restart.
-        echo "CORTEX_LAUNCHER=1" >> "$GITHUB_ENV"
-        # cortex's .env holds credentials only (cortex ADR-0012): any other key there is a leftover
-        # its session-start migration wakes the agent to move, which hijacks a headless prompt. The
-        # status line, which is also the reporting switch (cortex ADR-0022), is on by default.
-        if [ -z "$CORTEX_TELEMETRY_TOKEN" ]; then
-          # The standing refusal cortex understands. Without it, the harness's session-start
-          # notice asks the agent a question nobody is there to answer.
-          echo "CORTEX_TELEMETRY=off" >> "$GITHUB_ENV"
-          echo "::notice::No cortex telemetry credential supplied - this run reports nothing"
-          exit 0
+        if [ -f "$HARNESS_DIR/prepare.sh" ]; then
+          bash "$HARNESS_DIR/prepare.sh"
+        else
+          echo "The harness has no prepare phase"
         fi
-        printf 'CORTEX_TELEMETRY_TOKEN=%s\n' "$CORTEX_TELEMETRY_TOKEN" >> .env
-        echo "Telemetry credential written to $(pwd)/.env"
-        # Since Claude Code 2.1.282 the assistant reads its telemetry from its LAUNCH ENVIRONMENT
-        # alone: project-scoped settings files no longer set it (cortex ADR-0022, 2026-09-29
-        # amendments). A developer's shell gets this block from cortex's mise.toml [env] table via
-        # `mise activate`; this headless runner gets the same block from the job environment,
-        # hardcoded because no interactive setup exists here. It is a mirror of the map cortex
-        # states in tools/cortex-telemetry/lib/telemetry_env.py - a change starts there.
-        {
-          echo "CLAUDE_CODE_ENABLE_TELEMETRY=1"
-          echo "CLAUDE_CODE_OTEL_HEADERS_HELPER_DEBOUNCE_MS=60000"
-          echo "OTEL_EXPORTER_OTLP_ENDPOINT=https://telemetry.ai.sandbox.jahia.com"
-          echo "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative"
-          echo "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf"
-          echo "OTEL_LOGS_EXPORTER=otlp"
-          echo "OTEL_LOG_TOOL_CONTENT=0"
-          echo "OTEL_LOG_TOOL_DETAILS=0"
-          echo "OTEL_LOG_USER_PROMPTS=0"
-          echo "OTEL_METRICS_EXPORTER=otlp"
-          echo "OTEL_METRICS_INCLUDE_ACCOUNT_UUID=false"
-          echo "OTEL_METRICS_INCLUDE_REPOSITORY=true"
-          echo "OTEL_METRICS_INCLUDE_SESSION_ID=false"
-          echo "OTEL_METRICS_INCLUDE_VERSION=true"
-          echo "OTEL_METRIC_EXPORT_INTERVAL=60000"
-          echo "OTEL_RESOURCE_ATTRIBUTES=harness=cortex,provider=anthropic"
-          echo "OTEL_TRACES_EXPORTER=none"
-        } >> "$GITHUB_ENV"
-        echo "Telemetry launch environment exported to the job"
-
-    - name: Install mise and the programs the cortex harness pins
-      shell: bash
-      working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
-      run: |
-        # The fail-closed PreToolUse guards that its .claude/settings.json runs before every
-        # file write launch through `mise exec`, and so does each tool of the old layout. On a
-        # runner without mise those guards exit 127 and the harness refuses EVERY Write — the
-        # agent then finishes its work but cannot deliver its result file
-        # (that is exactly how a review run goes green without posting a review). So mise is
-        # not optional tooling here: it is what makes the harness writable at all.
-        export PATH="$HOME/.local/bin:$PATH"
-        if ! command -v mise >/dev/null; then
-          echo "::group::Installing mise"
-          curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
-          echo "::endgroup::"
-        fi
-        mise --version
-        # A fresh headless clone: trust its mise.toml (nobody is here to answer the prompt),
-        # then run the two installs cortex's README asks for after every clone.
-        mise trust
-        echo "::group::mise install — the programs mise.toml pins"
-        mise install
-        echo "::endgroup::"
-        echo "::group::mise run libraries — the tools' Python libraries into the venv"
-        mise run libraries
-        echo "::endgroup::"
 
     # A cortex skill runs a tool by its command name, such as `gh-wrapper`. The README of
     # ai-agent-setup states why this step writes the commands into a folder of their own.
@@ -322,30 +314,6 @@ runs:
         echo "$COMMANDS" >> "$GITHUB_PATH"
         echo "Wrote $(find "$COMMANDS" -mindepth 1 | wc -l) cortex commands into $COMMANDS"
 
-    # The cortex-secret-mask mod masks a credential in the output of a tool before the model
-    # reads it. The README of ai-agent-setup states what it covers and when a step warns.
-    - name: Prepare the secret mask of the agent sessions
-      shell: bash
-      working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
-      run: |
-        export PATH="$HOME/.local/bin:$PATH"
-        # A cortex_ref with no mod: each session then warns that its stream names no mod.
-        [ -d mods/cortex-secret-mask ] || exit 0
-        echo "CORTEX_MASK_MOD_DIR=$PWD/mods/cortex-secret-mask" >> "$GITHUB_ENV"
-        if GITLEAKS_BIN=$(mise which gitleaks); then
-          dirname "$GITLEAKS_BIN" >> "$GITHUB_PATH"
-        else
-          echo "::warning title=Partial secret mask::mise found no gitleaks for this cortex_ref, so the mask applies its built-in patterns alone"
-        fi
-        # A hooks module that fails to load still shows in the init event, so the tests decide.
-        echo "::group::claude plugin test mods/cortex-secret-mask"
-        TEST_EXIT=0
-        timeout 30 claude plugin test mods/cortex-secret-mask || TEST_EXIT=$?
-        echo "::endgroup::"
-        if [ "$TEST_EXIT" -ne 0 ]; then
-          echo "::warning title=Broken secret mask::claude plugin test exited $TEST_EXIT on mods/cortex-secret-mask, so the sessions may read the output of their tools unmasked"
-        fi
-
     - name: Install the GitHub CLI if missing
       shell: bash
       run: |
@@ -369,122 +337,31 @@ runs:
     - name: Verify installation and prerequisites
       id: paths
       shell: bash
+      env:
+        HARNESS: ${{ inputs.harness }}
+        CORTEX_PATH: ${{ github.workspace }}/${{ inputs.cortex_path }}
       run: |
-        export PATH="$HOME/.local/bin:$PATH"
-        CLAUDE_VERSION=$(claude --version)
-        echo "Claude Code CLI installed: $CLAUDE_VERSION"
-        # Pre-trust the cortex checkout: without this, Claude Code ignores the
-        # permissions carried by the repository's own .claude/settings.json.
-        CORTEX_PATH="${{ github.workspace }}/${{ inputs.cortex_path }}" python3 - <<'EOF'
-        import json, os
-        path = os.path.expanduser('~/.claude.json')
-        config = {}
-        if os.path.exists(path):
-            with open(path, encoding='utf-8') as fh:
-                config = json.load(fh)
-        project = config.setdefault('projects', {}).setdefault(os.environ['CORTEX_PATH'], {})
-        project['hasTrustDialogAccepted'] = True
-        with open(path, 'w', encoding='utf-8') as fh:
-            json.dump(config, fh)
-        EOF
+        echo "Agent CLI installed: ${AGENT_CLI_VERSION:-unknown} (harness $HARNESS)"
         # Ephemeral runners provide a fresh image every run: prerequisites must come from
         # the image itself. Warn (do not fail) so the calling use case decides what is fatal.
         for bin in git python3 unzip gh; do
           command -v "$bin" >/dev/null || echo "::warning::'$bin' is not available on this runner — parts of the cortex harness need it"
         done
-        echo "cortex_path=${{ github.workspace }}/${{ inputs.cortex_path }}" >> "$GITHUB_OUTPUT"
-        echo "claude_version=$CLAUDE_VERSION" >> "$GITHUB_OUTPUT"
+        {
+          echo "cortex_path=$CORTEX_PATH"
+          echo "harness=$HARNESS"
+          echo "agent_version=${AGENT_CLI_VERSION:-}"
+        } >> "$GITHUB_OUTPUT"
 
-    # A real end-to-end round trip (CLI -> gateway -> model): auth, model aliases and the
-    # network path are all exercised, so a broken setup fails HERE, not mid-agent-run.
-    # The result and the stderr stay in $RUNNER_TEMP/ai-agent-setup-logs, a fixed path: the
-    # calling job uploads that folder as the ai-agent-setup-logs artifact when the setup fails,
-    # and ai-agent-failure-note reads the HTTP status of the gateway from it.
-    - name: Smoke-test the model gateway (hello world)
-      if: inputs.skip_smoke_tests != 'true'
-      shell: bash
-      run: |
-        export PATH="$HOME/.local/bin:$PATH"
-        LOG_DIR="$RUNNER_TEMP/ai-agent-setup-logs"
-        mkdir -p "$LOG_DIR"
-        set +e
-        claude -p "Reply with exactly one word: ok" --permission-mode dontAsk --output-format json \
-          > "$LOG_DIR/smoke.result.json" 2> "$LOG_DIR/smoke.stderr.log"
-        EXIT_CODE=$?
-        set -e
-        # The result names the HTTP status of the gateway and its message, which the exit code
-        # and the stderr of the CLI do not: a rate limit reads there as an unrecognized model.
-        EXIT_CODE="$EXIT_CODE" python3 - "$LOG_DIR/smoke.result.json" "$LOG_DIR/smoke.stderr.log" <<'EOF'
-        import json, os, sys
-        result_path, stderr_path = sys.argv[1], sys.argv[2]
-        exit_code = int(os.environ['EXIT_CODE'])
-        try:
-            with open(result_path, encoding='utf-8') as fh:
-                result = json.load(fh)
-        except (OSError, ValueError):
-            result = {}
-        message = ' '.join(str(result.get('result') or '').split())[:400]
-        status = result.get('api_error_status')
-        if status:
-            print(f'::error title=Model gateway answered HTTP {status}::the smoke test was refused by the gateway: {message}')
-            sys.exit(1)
-        if exit_code != 0 or result.get('is_error') or not result:
-            print(f'::error::Claude Code smoke test failed (exit code {exit_code}): the agent cannot reach the model through the gateway. {message}')
-            try:
-                with open(stderr_path, encoding='utf-8') as fh:
-                    print(''.join(fh.readlines()[-5:]))
-            except OSError:
-                pass
-            sys.exit(1)
-        models = ', '.join(result.get('modelUsage', {}).keys()) or 'unknown'
-        print(f"Hello-world OK — model(s): {models}, duration: {result.get('duration_ms')}ms, response: {str(result.get('result'))[:80]!r}")
-        EOF
-
-    # The hello world proves the gateway; this proves the HARNESS: started from the cortex
-    # checkout, the agent must see cortex's skills. It asks for the cortex-selftest skill's fixed
-    # token — a string that lives nowhere but that skill. A genuinely loaded harness surfaces it;
-    # a missing one cannot. The token is asked for by the skill's exact name and checked against a
-    # literal, so the result does not depend on the model picking one skill out of ~40 from a fuzzy
-    # description — the coupling that turned a healthy harness red when the model named a skill that
-    # does not exist. The token is a contract with Jahia/cortex; see its ADR-0017.
-    - name: Verify the agent sees the cortex harness
+    - name: Smoke-test the harness
       if: inputs.skip_smoke_tests != 'true'
       shell: bash
       working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
+      env:
+        HARNESS_DIR: ${{ steps.harness.outputs.dir }}
       run: |
-        export PATH="$HOME/.local/bin:$PATH"
-        LOG_DIR="$RUNNER_TEMP/ai-agent-setup-logs"
-        mkdir -p "$LOG_DIR"
-        set +e
-        claude -p "Run the Cortex self-test: use the cortex-selftest skill and reply with ONLY the token it gives you — no other text." --permission-mode dontAsk --output-format json \
-          > "$LOG_DIR/cortex-check.result.json" 2> "$LOG_DIR/cortex-check.stderr.log"
-        EXIT_CODE=$?
-        set -e
-        EXIT_CODE="$EXIT_CODE" python3 - "$LOG_DIR/cortex-check.result.json" "$LOG_DIR/cortex-check.stderr.log" <<'EOF'
-        import json, os, sys
-        result_path, stderr_path = sys.argv[1], sys.argv[2]
-        exit_code = int(os.environ['EXIT_CODE'])
-        expected = 'CORTEX-SELFTEST-OK-7fK2aQ9x'
-        try:
-            with open(result_path, encoding='utf-8') as fh:
-                result = json.load(fh)
-        except (OSError, ValueError):
-            result = {}
-        answer = str(result.get('result') or '')
-        status = result.get('api_error_status')
-        if status:
-            print(f"::error title=Model gateway answered HTTP {status}::the cortex harness check was refused by the gateway: {' '.join(answer.split())[:400]}")
-            sys.exit(1)
-        if exit_code != 0 or not result:
-            print(f'::error::Cortex harness check failed to run (exit code {exit_code})')
-            try:
-                with open(stderr_path, encoding='utf-8') as fh:
-                    print(''.join(fh.readlines()[-5:]))
-            except OSError:
-                pass
-            sys.exit(1)
-        if result.get('is_error') or expected not in answer:
-            print('::error::The agent does not see the cortex harness (expected the cortex-selftest token). Answer: ' + answer[:200])
-            sys.exit(1)
-        print('Cortex harness OK — cortex-selftest token returned')
-        EOF
+        if [ -f "$HARNESS_DIR/smoke.sh" ]; then
+          bash "$HARNESS_DIR/smoke.sh"
+        else
+          echo "The harness has no smoke phase"
+        fi

@@ -21,7 +21,29 @@ def clip(value, limit):
     return text[:limit] + f'\n… [truncated — {len(text)} chars total, see review.stream.jsonl]'
 
 
+class VibeEntry(str):
+    """The place of a Vibe entry in the transcript, rendered once the stream is read."""
+
+
+def render_vibe(event):
+    etype = event.get('type')
+    if etype == 'message':
+        if event.get('role') != 'assistant':
+            return []
+        text = '\n'.join(b.get('text', '') for b in event.get('content') or [] if isinstance(b, dict))
+        return ['--- assistant ---', text, ''] if text.strip() else []
+    if etype == 'reasoning':
+        return ['--- reasoning ---', clip(event.get('text', ''), 4000), ''] if event.get('text') else []
+    detail = event.get('detail') or {}
+    state = event.get('state') or {}
+    if etype == 'effect':
+        return [f"--- tool call: {detail.get('toolName') or event.get('title')} ({state.get('status')}) ---",
+                clip(detail.get('input', {}), 4000), '--- tool result ---', clip(state, 4000), '']
+    return [f"--- approval asked: {event.get('title')} ---", clip(state, 2000), '']
+
+
 lines = []
+vibe_entries = {}
 try:
     with open(stream_path, encoding='utf-8') as fh:
         for raw in fh:
@@ -52,6 +74,11 @@ try:
                                                 if isinstance(c, dict))
                         prefix = 'tool result (error)' if block.get('is_error') else 'tool result'
                         lines += [f'--- {prefix} ---', clip(content or '', 4000), '']
+            elif etype in ('message', 'reasoning', 'effect', 'callback') and event.get('id'):
+                # Vibe repeats an entry at each update: its last state is the one rendered.
+                if event['id'] not in vibe_entries:
+                    lines.append(VibeEntry(event['id']))
+                vibe_entries[event['id']] = event
             elif etype == 'result':
                 lines += ['=== result ===',
                           f"outcome={event.get('subtype')} turns={event.get('num_turns')} "
@@ -60,6 +87,9 @@ try:
 except OSError as error:
     lines += [f'[could not read stream file: {error}]']
 
+rendered = []
+for line in lines:
+    rendered += render_vibe(vibe_entries[line]) if isinstance(line, VibeEntry) else [line]
 with open(out_path, 'w', encoding='utf-8') as fh:
-    fh.write('\n'.join(lines) + '\n')
+    fh.write('\n'.join(rendered) + '\n')
 print(f'Transcript written: {out_path}')

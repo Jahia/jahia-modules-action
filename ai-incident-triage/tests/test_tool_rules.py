@@ -10,8 +10,8 @@ def read_rule_lists():
     with open(ACTION, encoding='utf-8') as fh:
         text = fh.read()
     # YAML: '' in a single-quoted string stands for one quote.
-    default = re.search(r"\n  allowed_tools:\n(?:    .*\n)*?    default: '((?:[^']|'')*)'", text)[1].replace("''", "'")
-    rerun = re.search(r"format\('\{0\},([^']*)', inputs\.allowed_tools\)", text)[1]
+    default = re.search(r"\n  claude_code_allowed_tools:\n(?:    .*\n)*?    default: '((?:[^']|'')*)'", text)[1].replace("''", "'")
+    rerun = re.search(r"format\('\{0\},([^']*)', inputs\.claude_code_allowed_tools\)", text)[1]
     return {'allowed_tools': default.split(','), 'rerun': rerun.split(',')}
 
 

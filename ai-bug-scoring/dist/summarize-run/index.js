@@ -32,8 +32,9 @@ const contentBlocks = (event) => {
     return Array.isArray(message?.content) ? message.content : [];
 };
 // A deterministic trace of everything the agent did (tool calls, messages, final result), and
-// the figures of the summary row.
-const traceRun = (events, key, exitCode) => {
+// the figures of the summary row. The streaming output of Vibe, which the progress filter of the
+// harness narrated live, is reported by its outcome alone.
+const traceRun = (events, key, exitCode, requestedModel = '') => {
     const lines = [`--- Agent trace (${key}) ---`];
     let result = null;
     for (const event of events) {
@@ -52,6 +53,15 @@ const traceRun = (events, key, exitCode) => {
         else if (event.type === 'result') {
             result = event;
         }
+    }
+    // Vibe writes no result event and names no model: the turns are its assistant messages, which it
+    // repeats at each update, the model is the one the run asked for, and the exit code is the outcome.
+    if (result === null && events.some((e) => e.type === 'message' || e.type === 'effect')) {
+        const turns = new Set(events.filter((e) => e.type === 'message' && e.role === 'assistant').map((e) => e.id)).size;
+        const outcome = exitCode === '0' ? 'success' : `error (exit ${exitCode})`;
+        lines.push(`[model] ${requestedModel || 'harness default'} (requested)`);
+        lines.push(`[end ] ${outcome} turns=${String(turns)} exit=${exitCode}`);
+        return { lines, result, outcome, turns: String(turns), duration: 'n/a', cost: 'n/a' };
     }
     if (result === null) {
         lines.push(`[end ] no result event found, agent exit code ${exitCode}`);
@@ -135,8 +145,9 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 const node_fs_1 = __nccwpck_require__(24);
 const compact_1 = __nccwpck_require__(760);
 const traceRun_1 = __nccwpck_require__(723);
-// summarize-run entry point: prints the trace of one headless run from its stream-json output and
-// appends one summary row. It always exits 0 — reporting must not mask the agent's own exit code.
+// summarize-run entry point: prints the trace of one headless run from its stream, the stream-json
+// of Claude Code or the streaming output of Vibe, and appends one summary row. It always exits 0 —
+// reporting must not mask the agent's own exit code.
 const run = () => {
     const [streamPath = '', key = '', exitCode = ''] = process.argv.slice(2);
     const events = [];
@@ -156,7 +167,7 @@ const run = () => {
     catch (error) {
         console.log(`[warn] could not read stream file: ${String(error)}`);
     }
-    const trace = (0, traceRun_1.traceRun)(events, key, exitCode);
+    const trace = (0, traceRun_1.traceRun)(events, key, exitCode, process.env.AGENT_MODEL ?? '');
     for (const line of trace.lines)
         console.log(line);
     if (trace.result !== null) {

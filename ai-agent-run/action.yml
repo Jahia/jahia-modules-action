@@ -1,5 +1,5 @@
 name: AI Agent Run
-description: 'Runs one Claude Code agent from the cortex harness: the calling workflow supplies the prompt, the tool allowlist and (as step env) the credentials of the duty. Duties with a dedicated action (ai-pr-review, ai-incident-triage, ai-bug-scoring, ai-issue-agent) keep using it.'
+description: 'Runs one agent on the harness ai-agent-setup installed in the job (Claude Code from the cortex harness, or Mistral Vibe): the calling workflow supplies the prompt, the tool policy and (as step env) the credentials of the duty. Duties with a dedicated action (ai-pr-review, ai-incident-triage, ai-bug-scoring, ai-issue-agent) keep using it.'
 
 inputs:
   prompt:
@@ -10,47 +10,75 @@ inputs:
     description: 'Path of a file holding the request, absolute or relative to the workspace. The file form spares the caller the YAML quoting of a long prompt. Exactly one of prompt and prompt_file must be set.'
     required: false
     default: ''
-  allowed_tools:
-    description: 'Claude Code --allowedTools value: everything the agent may use, named explicitly. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Edit(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. An Edit rule also covers the Write tool, and a Write rule with a path matches no call.'
-    required: true
-  disallowed_tools:
-    description: 'Claude Code --disallowedTools value. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag.'
+  model:
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim, for an experiment or a benchmark that must pin it. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable — name the tier there, not the model here, so the model names can evolve in the AI_AGENT_MODELS variable while the calling workflow stays unchanged.'
     required: false
     default: ''
-  model:
-    description: 'Model the agent runs on, passed to the Claude Code CLI as --model: either an alias the gateway maps (`opus`, `sonnet`, `haiku` — see ai-agent-setup''s `default_*_model` inputs) or a model name it serves verbatim. Required so the calling duty pins its own choice, the way each dedicated action does. Empty means no --model at all, leaving whatever the installed CLI defaults to — and that default moves with ai-agent-setup''s `claude_code_version`.'
-    required: true
   cortex_path:
-    description: 'Absolute path of the cortex checkout (from ai-agent-setup). The agent starts there, so cortex''s skills and instructions auto-load.'
+    description: 'Absolute path of the cortex checkout (from ai-agent-setup). The agent starts there, so cortex''s skills and instructions auto-load on a harness that reads them.'
     required: true
   log_dir:
-    description: 'Directory for the run logs: the prompt (agent.prompt.md), the stream (agent.stream.jsonl), the stderr log (agent.stderr.log) and, with debug, agent.debug.log. Created if missing — upload it as an artifact. It is passed to the CLI as --add-dir, so an Edit rule of allowed_tools can point the agent''s result files at it.'
+    description: 'Directory for the run logs: the prompt (agent.prompt.md), the stream (agent.stream.jsonl), the stderr log (agent.stderr.log) and the files the harness adds. Created if missing — upload it as an artifact. Claude Code gets it as --add-dir, so an Edit rule of claude_code_allowed_tools can point the agent''s result files at it.'
     required: true
-  permission_mode:
-    description: 'Claude Code --permission-mode value. A headless run keeps dontAsk: nobody is there to answer a prompt.'
-    required: false
-    default: 'dontAsk'
   job_timeout_minutes:
     description: 'The timeout-minutes of the job running this action. When set, the agent is stopped a few minutes BEFORE it, by this action, so the stream and the logs survive and the caller''s artifact upload still runs — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators. Empty runs the agent with no budget of its own.'
     required: false
     default: ''
   progress:
-    description: 'Print one line per stream event to the job log while the agent runs: the text the agent says, each tool it reaches for, and the closing result line. Tool results are never printed, so what the agent reads back stays out of the job log. false keeps the step quiet; either way the full stream lands in log_dir.'
+    description: 'Print one line per stream event to the job log while the agent runs, through the progress filter of the harness. Tool results are never printed, so what the agent reads back stays out of the job log. false keeps the step quiet; either way the full stream lands in log_dir.'
     required: false
     default: 'true'
-  debug:
-    description: 'Run the Claude Code CLI with --debug-file: its debug log lands in agent.debug.log inside log_dir. --debug alone writes it to the config folder of Claude Code, outside the artifact.'
+  # Claude Code
+  claude_code_allowed_tools:
+    description: 'Claude Code --allowedTools value: the tool rules of the run, in the rule syntax of Claude Code. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Edit(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. An Edit rule also covers the Write tool, and a Write rule with a path matches no call. A Vibe run translates these rules into its own tool policy (see the README of ai-agent-run); a rule the translation cannot hold fails the step with an error naming it. Required, unless the caller still passes the deprecated allowed_tools.'
+    required: false
+    default: ''
+  claude_code_disallowed_tools:
+    description: 'Claude Code --disallowedTools value: the deny rules of the run, in the rule syntax of Claude Code. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag. A Vibe run translates these rules the same way.'
+    required: false
+    default: ''
+  claude_code_permission_mode:
+    description: 'Claude Code --permission-mode value. A headless run keeps dontAsk: nobody is there to answer a prompt.'
+    required: false
+    default: 'dontAsk'
+  claude_code_debug:
+    description: 'Run Claude Code with --debug-file, so its debug log lands in agent.debug.log inside log_dir.'
     required: false
     default: 'false'
+  # Vibe
+  vibe_tool_permissions:
+    description: 'The tool policy of a Vibe run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist, allowlist_extra and denylist keys. A [tools.bash] entry is a command prefix matched up to a word ("ls", never "ls *"). When set, it replaces the translation of the Claude Code tool rules and its pre_tool hook, and a notice says so: use it for a rule that translation cannot hold. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
+    required: false
+    default: ''
+  # Deprecated names of the Claude Code inputs, kept so a caller of v2 written before the harness
+  # choice runs unchanged. The claude_code_* input wins when both are set.
+  allowed_tools:
+    description: 'Deprecated: use claude_code_allowed_tools.'
+    required: false
+    default: ''
+  disallowed_tools:
+    description: 'Deprecated: use claude_code_disallowed_tools.'
+    required: false
+    default: ''
+  permission_mode:
+    description: 'Deprecated: use claude_code_permission_mode.'
+    required: false
+    default: ''
+  debug:
+    description: 'Deprecated: use claude_code_debug.'
+    required: false
+    default: ''
 
 outputs:
   stream_file:
-    description: 'Path of the stream-json log of the run (log_dir/agent.stream.jsonl)'
+    description: 'Path of the stream log of the run (log_dir/agent.stream.jsonl)'
     value: ${{ steps.prep.outputs.stream_file }}
   log_dir:
     description: 'Resolved absolute path of log_dir — upload it as an artifact'
     value: ${{ steps.prep.outputs.log_dir }}
 
+# Each step below is common to every harness. The harness is the one ai-agent-setup exported as
+# AGENT_HARNESS, and its run phase lives in ai-harnesses/<harness>/, whose README states the contract.
 runs:
   using: 'composite'
   steps:
@@ -63,12 +91,15 @@ runs:
         PROMPT: ${{ inputs.prompt }}
         PROMPT_FILE: ${{ inputs.prompt_file }}
         LOG_DIR_INPUT: ${{ inputs.log_dir }}
+        JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
       run: |
         # First thing, before anything that can fail: the caller's upload step needs this
         # directory to exist even when the run dies, otherwise the failure costs the logs too.
         mkdir -p "$LOG_DIR_INPUT"
         # The resolved path, which the run step and any path rule of the caller name.
         LOG_DIR=$(cd "$LOG_DIR_INPUT" && pwd -P)
+        # A job whose ai-agent-setup predates the harness switch exports no AGENT_HARNESS.
+        HARNESS_DIR=$(bash "$GITHUB_ACTION_PATH/../ai-harnesses/resolve.sh" "${AGENT_HARNESS:-claude-code}")
         if [ -n "$PROMPT" ] && [ -n "$PROMPT_FILE" ]; then
           echo "::error::Set exactly one of prompt and prompt_file, not both"
           exit 1
@@ -85,105 +116,89 @@ runs:
           echo "::error::Set exactly one of prompt and prompt_file: both are empty"
           exit 1
         fi
-        echo "log_dir=$LOG_DIR" >> "$GITHUB_OUTPUT"
-        echo "stream_file=$LOG_DIR/agent.stream.jsonl" >> "$GITHUB_OUTPUT"
+        # The agent gets a budget of its own, below the job timeout. Reaching it is a plain
+        # step failure we control: the caller's later steps still upload the logs artifact.
+        # A job timeout instead cancels the job mid-step and none of that survives.
+        RESERVE_MINUTES=5
+        BUDGET_MINUTES=""
+        if [ -n "$JOB_TIMEOUT_MINUTES" ]; then
+          case "$JOB_TIMEOUT_MINUTES" in
+            *[!0-9]*|0) echo "::warning::job_timeout_minutes='$JOB_TIMEOUT_MINUTES' is not a positive integer, falling back to 75"; JOB_TIMEOUT_MINUTES=75 ;;
+          esac
+          BUDGET_MINUTES=$((JOB_TIMEOUT_MINUTES - RESERVE_MINUTES))
+          # A job timeout too small to reserve from still gives the agent a minute, so the
+          # failure is ours (with logs) rather than a job cancellation.
+          [ "$BUDGET_MINUTES" -lt 1 ] && BUDGET_MINUTES=1
+        fi
+        {
+          echo "log_dir=$LOG_DIR"
+          echo "stream_file=$LOG_DIR/agent.stream.jsonl"
+          echo "harness_dir=$HARNESS_DIR"
+          echo "budget_minutes=$BUDGET_MINUTES"
+          echo "reserve_minutes=$RESERVE_MINUTES"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Run the agent
       shell: bash
       working-directory: ${{ inputs.cortex_path }}
       env:
-        ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
-        DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}
-        AGENT_MODEL: ${{ inputs.model }}
-        PERMISSION_MODE: ${{ inputs.permission_mode }}
-        JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
-        CLAUDE_DEBUG: ${{ inputs.debug }}
-        PROGRESS: ${{ inputs.progress }}
+        HARNESS_DIR: ${{ steps.prep.outputs.harness_dir }}
         LOG_DIR: ${{ steps.prep.outputs.log_dir }}
+        STREAM_FILE: ${{ steps.prep.outputs.stream_file }}
+        PROMPT_FILE: ${{ steps.prep.outputs.log_dir }}/agent.prompt.md
+        BUDGET_MINUTES: ${{ steps.prep.outputs.budget_minutes }}
+        RESERVE_MINUTES: ${{ steps.prep.outputs.reserve_minutes }}
+        # The pinned model wins over the tier-resolved one of the job environment.
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        PROGRESS: ${{ inputs.progress }}
+        INPUT_CLAUDE_CODE_ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools || inputs.allowed_tools }}
+        INPUT_CLAUDE_CODE_DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools || inputs.disallowed_tools }}
+        # These two carry a default, so the deprecated name wins only when a caller sets it.
+        INPUT_CLAUDE_CODE_PERMISSION_MODE: ${{ inputs.permission_mode || inputs.claude_code_permission_mode }}
+        INPUT_CLAUDE_CODE_DEBUG: ${{ inputs.debug || inputs.claude_code_debug }}
+        INPUT_VIBE_TOOL_PERMISSIONS: ${{ inputs.vibe_tool_permissions }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
         # Model responses are not streamed to this log, so show upfront what the agent was
         # asked to do; the full stream lands in the log_dir artifact.
         echo "::group::Prompt given to the agent"
-        cat "$LOG_DIR/agent.prompt.md"
+        cat "$PROMPT_FILE"
         echo "::endgroup::"
-        # --model rather than ANTHROPIC_MODEL: the flag is scoped to this one invocation, so a
-        # job that later runs another agent does not silently inherit this duty's choice.
-        MODEL_FLAG=""
-        [ -n "$AGENT_MODEL" ] && MODEL_FLAG="--model $AGENT_MODEL"
-        DEBUG_FILE=""
-        [ "$CLAUDE_DEBUG" = "true" ] && DEBUG_FILE="$LOG_DIR/agent.debug.log"
-        # The agent gets a budget of its own, below the job timeout. Reaching it is a plain
-        # step failure we control: the caller's later steps still upload the logs artifact.
-        # A job timeout instead cancels the job mid-step and none of that survives.
-        RESERVE_MINUTES=5
         TIMEOUT_PREFIX=()
-        if [ -n "$JOB_TIMEOUT_MINUTES" ]; then
-          case "$JOB_TIMEOUT_MINUTES" in
-            *[!0-9]*|0) echo "::warning::job_timeout_minutes='$JOB_TIMEOUT_MINUTES' is not a positive integer, falling back to 75"; JOB_TIMEOUT_MINUTES=75 ;;
-          esac
-          TIMEOUT_MINUTES=$((JOB_TIMEOUT_MINUTES - RESERVE_MINUTES))
-          # A job timeout too small to reserve from still gives the agent a minute, so the
-          # failure is ours (with logs) rather than a job cancellation.
-          [ "$TIMEOUT_MINUTES" -lt 1 ] && TIMEOUT_MINUTES=1
+        if [ -n "$BUDGET_MINUTES" ]; then
           # SIGTERM at the budget, SIGKILL 30s later if the CLI does not exit on its own.
-          TIMEOUT_PREFIX=(timeout --signal=TERM --kill-after=30s "${TIMEOUT_MINUTES}m")
-          echo "Agent budget: ${TIMEOUT_MINUTES}m of wall clock, model: ${AGENT_MODEL:-CLI default}"
+          TIMEOUT_PREFIX=(timeout --signal=TERM --kill-after=30s "${BUDGET_MINUTES}m")
+          echo "Agent budget: ${BUDGET_MINUTES}m of wall clock, model: ${AGENT_MODEL:-harness default}"
         fi
-        STREAM_FILE="$LOG_DIR/agent.stream.jsonl"
-        # One line per stream event, so the job log shows the agent moving: what it says, which
-        # tool it reaches for, and the closing result. Tool results are never printed: the
-        # stream has them, and the job log must not carry what the agent reads back. Progress is
-        # best-effort and never the reason a run dies: a filter that fails, or a runner with no
-        # jq, falls back to consuming the pipe in silence.
+        # One line per stream event, through the filter of the harness. Progress is best-effort
+        # and never the reason a run dies: a filter that fails, or a runner with no jq, falls
+        # back to consuming the pipe in silence.
         progress() {
-          if [ "$PROGRESS" = "true" ] && command -v jq >/dev/null 2>&1; then
-            jq -Rr --unbuffered '
-              fromjson? |
-              if .type == "assistant" then
-                .message.content[]? |
-                if .type == "tool_use" then "[agent] → \(.name) \(.input | tojson | .[0:160])"
-                elif .type == "text" then (.text | split("\n") | map(select(length > 0)) | .[]? | "[agent] \(.[0:300])")
-                else empty end
-              elif .type == "result" then
-                "[agent] done: \(.subtype // "result"), \(.num_turns // "?") turns in \(((.duration_ms // 0) / 60000 * 10 | floor) / 10)m"
-              else empty end' || cat > /dev/null
+          if [ "$PROGRESS" = "true" ] && [ -f "$HARNESS_DIR/progress.jq" ] && command -v jq >/dev/null 2>&1; then
+            jq -Rr --unbuffered -f "$HARNESS_DIR/progress.jq" || cat > /dev/null
           else
             if [ "$PROGRESS" = "true" ]; then
-              echo "::notice title=No progress lines::jq is not on this runner, so the job log stays quiet; the full stream still lands in log_dir"
+              echo "::notice title=No progress lines::jq or the progress filter of the harness is missing, so the job log stays quiet; the full stream still lands in log_dir"
             fi
             cat > /dev/null
           fi
         }
-        EXIT_CODE=0
-        # --add-dir: log_dir lives outside the cortex working directory, and Claude Code
-        # refuses writes outside its sanctioned directories (result files may land there).
+        # fd 3 is the job log for the run phase, whose stdout is the stream.
+        exec 3>&1
         # PIPESTATUS[0] keeps the agent's own exit code: tee and the progress filter never
         # decide this step's outcome, and set +e keeps a failing pipeline from ending the
         # script before that code is read.
         set +e
-        "${TIMEOUT_PREFIX[@]}" claude -p "$(cat "$LOG_DIR/agent.prompt.md")" \
-          --allowedTools "$ALLOWED_TOOLS" \
-          ${DISALLOWED_TOOLS:+--disallowedTools "$DISALLOWED_TOOLS"} \
-          --add-dir "$LOG_DIR" \
-          --permission-mode "$PERMISSION_MODE" \
-          --output-format stream-json \
-          --verbose ${DEBUG_FILE:+--debug-file "$DEBUG_FILE"} $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
-          2> "$LOG_DIR/agent.stderr.log" | tee "$STREAM_FILE" | progress
+        "${TIMEOUT_PREFIX[@]}" bash "$HARNESS_DIR/run.sh" 2> "$LOG_DIR/agent.stderr.log" | tee "$STREAM_FILE" | progress
         EXIT_CODE=${PIPESTATUS[0]}
         set -e
-        # ai-agent-setup sets CORTEX_MASK_MOD_DIR. The init event lists a mod of --plugin-dir as
-        # <name>@inline once Claude Code loads it, and the anchor reads that event alone, because
-        # a tool input of the model can contain the same text.
-        if ! grep -m1 '^{"type":"system","subtype":"init"' "$STREAM_FILE" 2>/dev/null \
-            | grep -q '"source":"cortex-secret-mask@inline"'; then
-          echo "::warning title=No secret mask::the init event of the stream names no cortex-secret-mask, so the session ran with no mask or died before its init event"
+        exec 3>&-
+        if [ -f "$HARNESS_DIR/after-run.sh" ]; then
+          bash "$HARNESS_DIR/after-run.sh" || echo "::warning::the after-run phase of the harness exited $?"
         fi
-        # --debug-file also links <dir>/latest to the log, which an upload would copy twice.
-        rm -f "$LOG_DIR/latest"
         # 124/137: `timeout` stopped the agent at the budget this action set.
         if [ "${#TIMEOUT_PREFIX[@]}" -gt 0 ] && { [ "$EXIT_CODE" -eq 124 ] || [ "$EXIT_CODE" -eq 137 ]; }; then
-          echo "::error title=Agent stopped at its budget::The agent was stopped after ${TIMEOUT_MINUTES}m, ${RESERVE_MINUTES}m below job_timeout_minutes, so the partial session is in log_dir (agent.stream.jsonl). A duty that legitimately needs longer raises timeout-minutes on the calling job and passes the new value."
+          echo "::error title=Agent stopped at its budget::The agent was stopped after ${BUDGET_MINUTES}m, ${RESERVE_MINUTES}m below job_timeout_minutes, so the partial session is in log_dir (agent.stream.jsonl). A duty that legitimately needs longer raises timeout-minutes on the calling job and passes the new value."
           exit "$EXIT_CODE"
         fi
         if [ "$EXIT_CODE" -ne 0 ]; then

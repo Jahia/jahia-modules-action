@@ -10,7 +10,7 @@ const decision = (overrides: Partial<Decision> = {}): Decision => ({
   runner: 'default',
   timeout_minutes: 30,
   execution_repo: 'Jahia/sandbox',
-  model: 'sonnet',
+  model_complexity: 'medium',
   prompt_brief: 'Check the runner flavour and report the instance type.',
   reason: 'A short read-only task.',
   fallback_reason: null,
@@ -25,7 +25,7 @@ const input = (overrides: Partial<PlanInput> = {}): PlanInput => ({
   guardRunId: 123456,
   sessionIndex: 2,
   timeoutJobMinutes: 65,
-  defaultModel: 'opus',
+  defaultComplexity: 'complex',
   cortexRef: 'main',
   owner: 'Jahia',
   serverUrl: 'https://github.com',
@@ -38,11 +38,11 @@ describe('planDispatch, a decision', () => {
     expect(plan.source).toBe('decision')
     expect(plan.note).toBe('')
     expect(plan.payload).toEqual({
-      version: 1,
+      version: 2,
       trigger: 'mention',
       runner: 'default',
       timeout_minutes: 30,
-      model: 'sonnet',
+      model_complexity: 'medium',
       origin: { repository: 'Jahia/sandbox', number: 721, target: 'issue' },
       session_index: 2,
       guard_run_id: 123456,
@@ -134,7 +134,7 @@ describe('planDispatch, the defaults of today', () => {
           prompt_brief: '',
           runner: 'small',
           timeout_minutes: 15,
-          model: 'haiku',
+          model_complexity: 'simple',
         }),
       }),
     )
@@ -142,26 +142,30 @@ describe('planDispatch, the defaults of today', () => {
     expect(plan.note).toContain('budget_exceeded')
     expect(plan.payload.runner).toBe('default')
     expect(plan.payload.timeout_minutes).toBe(65)
-    expect(plan.payload.model).toBe('opus')
+    expect(plan.payload.model_complexity).toBe('complex')
     expect(plan.prompt.startsWith('The request, verbatim')).toBe(true)
     expect(plan.prompt).not.toContain('Brief:')
   })
 
   it('uses the defaults when the triage gave nothing', () => {
-    const plan = planDispatch(input({ decision: null, defaultModel: 'sonnet' }))
+    const plan = planDispatch(input({ decision: null, defaultComplexity: 'simple' }))
     expect(plan.source).toBe('default')
     expect(plan.payload.runner).toBe('default')
-    expect(plan.payload.model).toBe('sonnet')
+    expect(plan.payload.model_complexity).toBe('simple')
     expect(plan.payload.timeout_minutes).toBe(65)
   })
 
   it('falls back when the decision fails the validation of the execution', () => {
     const plan = planDispatch(
-      input({ decision: decision({ model: 'a model; rm -rf /' as Decision['model'] }) }),
+      input({
+        decision: decision({
+          model_complexity: 'a model; rm -rf /' as Decision['model_complexity'],
+        }),
+      }),
     )
     expect(plan.source).toBe('fallback')
     expect(plan.note).toContain('fails the payload validation')
-    expect(plan.payload.model).toBe('opus')
+    expect(plan.payload.model_complexity).toBe('complex')
   })
 
   it('throws when even the default parameters would be refused', () => {

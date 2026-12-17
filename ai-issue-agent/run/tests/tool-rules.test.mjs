@@ -10,7 +10,7 @@ const readDefault = (name) => {
   return match[1].replaceAll("''", "'")
 }
 
-for (const name of ['allowed_tools', 'disallowed_tools']) {
+for (const name of ['claude_code_allowed_tools', 'claude_code_disallowed_tools']) {
   const value = readDefault(name)
   const rules = value.split(',')
   const old = [...value.matchAll(/Bash\(tools\/([a-z0-9-]+)\/bin\/\1([^)]*)\)/g)]
