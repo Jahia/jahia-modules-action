@@ -56,10 +56,10 @@ added to the `env` of the step that runs the phase.
 
 An install phase also reads the model policy that the "Resolve the models" step of
 `ai-agent-setup` exported to the job environment: `AGENT_MODEL` (the model of the job's
-complexity tier), the `ALIAS_HAIKU_MODEL`/`ALIAS_SONNET_MODEL`/`ALIAS_OPUS_MODEL` trio
-(Claude Code's three aliases, one per tier) and `VIBE_ALLOWED_MODELS` (the unique models of
-the tier table, as a JSON list, the form Vibe itself reads from that variable as its
-`allowed_models` setting). No phase names a model of its own; the policy reaches it resolved.
+complexity tier) for every harness, the `ALIAS_HAIKU_MODEL`/`ALIAS_SONNET_MODEL`/`ALIAS_OPUS_MODEL`
+trio (Claude Code's three aliases, one per tier) for `claude-code` alone, and
+`VIBE_ALLOWED_MODELS` (the unique models of the tier table, as a JSON list, the form Vibe itself
+reads from that variable as its `allowed_models` setting) for `vibe` alone. No phase names a model of its own; the policy reaches it resolved.
 
 `run.sh` and `after-run.sh` also get:
 

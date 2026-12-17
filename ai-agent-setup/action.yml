@@ -143,14 +143,16 @@ runs:
         if complexity not in tiers:
             fail('Unknown complexity', f"'{complexity}' is not one of simple, medium, complex")
         print(f"AGENT_MODEL={tiers[complexity]}")
-        # The tier names of Claude Code's three model aliases, so its own internal routing
-        # (helper calls on haiku, hard reasoning on opus) follows the same policy.
-        print(f"ALIAS_HAIKU_MODEL={tiers['simple']}")
-        print(f"ALIAS_SONNET_MODEL={tiers['medium']}")
-        print(f"ALIAS_OPUS_MODEL={tiers['complex']}")
-        # Vibe declares its allowed models in one list; the tier of the run picks the active one.
-        # Vibe reads VIBE_ALLOWED_MODELS itself as its allowed_models setting, a JSON list.
-        print('VIBE_ALLOWED_MODELS=' + json.dumps(list(dict.fromkeys(tiers.values())), separators=(',', ':')))
+        if harness == 'claude-code':
+            # The tier names of Claude Code's three model aliases, so its own internal routing
+            # (helper calls on haiku, hard reasoning on opus) follows the same policy.
+            print(f"ALIAS_HAIKU_MODEL={tiers['simple']}")
+            print(f"ALIAS_SONNET_MODEL={tiers['medium']}")
+            print(f"ALIAS_OPUS_MODEL={tiers['complex']}")
+        elif harness == 'vibe':
+            # Vibe declares its allowed models in one list; the tier of the run picks the active one.
+            # Vibe reads VIBE_ALLOWED_MODELS itself as its allowed_models setting, a JSON list.
+            print('VIBE_ALLOWED_MODELS=' + json.dumps(list(dict.fromkeys(tiers.values())), separators=(',', ':')))
         EOF
         ) || exit 1
         if [ -n "$RESOLVED" ]; then
