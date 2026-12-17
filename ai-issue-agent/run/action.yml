@@ -78,7 +78,7 @@ inputs:
     default: 'NotebookEdit,EnterWorktree,Bash(git push --force*),Bash(git push -f*),Bash(git push --mirror*),Bash(git push --delete*),Bash(git push -d*),Bash(git push * --force*),Bash(git push * -f*),Bash(git push * --mirror*),Bash(git push * --delete*),Bash(git push * -d*),Bash(git push * +*),Bash(git push * :**),Bash(git -C * -* push *),Bash(git -C * * diff),Bash(git -C * * diff *),Bash(git -C * * show),Bash(git -C * * show *),Bash(git -C * * status),Bash(git -C * * status *),Bash(git * --output*),Bash(git -C * push * -*),Bash(git -C * push * +*),Bash(git -C * push *:**),Bash(git -C *..*),Bash(git -C *''*),Bash(git -C *"*),Bash(git -C *\\\\*),Bash(git -C *$*),Bash(git -C *`*),Bash(git remote:*),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh pr edit:*),Bash(gh pr ready:*),Bash(gh pr merge:*),Bash(gh pr close:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh issue close:*),Bash(gh api:*),Bash(gh release:*),Bash(gh workflow:*),Bash(gh secret:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr review:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr ready:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr close:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment *--delete-last*),Bash(tools/gh-wrapper/bin/gh-wrapper api * repos/* -* -*),Bash(tools/gh-wrapper/bin/gh-wrapper api *?*),Bash(tools/gh-wrapper/bin/gh-wrapper api *#*),Bash(tools/gh-wrapper/bin/gh-wrapper api *..*),Bash(tools/gh-wrapper/bin/gh-wrapper api *''*),Bash(tools/gh-wrapper/bin/gh-wrapper api *"*),Bash(tools/gh-wrapper/bin/gh-wrapper api *\\\\*),Bash(tools/gh-wrapper/bin/gh-wrapper api *$*),Bash(tools/gh-wrapper/bin/gh-wrapper api *`*),Bash(tools/gh-wrapper/bin/gh-wrapper api *-X POST*),Bash(tools/gh-wrapper/bin/gh-wrapper api *-X PUT*),Bash(tools/gh-wrapper/bin/gh-wrapper api *-X DELETE*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--method*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--input*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--raw-field*),Bash(tools/gh-wrapper/bin/gh-wrapper api *--field*)'
   # Vibe
   vibe_tool_permissions:
-    description: 'The tool policy of a Vibe run, as a TOML fragment that is the whole tool policy of the session — the Claude Code tool rules are then left out, because the translator of the Vibe harness refuses a rule it cannot hold (the issue-agent tool profile holds several, such as git -C with a worktree slug in the middle), and a run must fail loudly on a rule it cannot carry rather than run with a weaker policy.'
+    description: 'Escape hatch: the tool policy of a Vibe run, as a TOML fragment that is the whole tool policy of the session; the Claude Code tool rules are then left out, and the pre_tool hook that matches them as Claude Code does is not installed. Empty (the normal case) translates claude_code_allowed_tools and claude_code_disallowed_tools, the defaults included, as the README of ai-agent-run states. A [tools.bash] allowlist entry is a command prefix matched up to a word: write "ls", never "ls *", which matches only the literal text "ls *".'
     required: false
     default: ''
 
@@ -367,13 +367,17 @@ runs:
         export PROMPT_FILE="$LOG_DIR/session.prompt.md"
         export BUDGET_MINUTES="$TIMEOUT_MINUTES"
         # The stream narration belongs to the harness too: each one ships a progress.jq filter
-        # for its own event format, and the notice below is the same fallback ai-agent-run has.
-        if command -v jq >/dev/null; then
-          PROGRESS=(jq -R -u -f "$HARNESS_DIR/progress.jq")
-        else
-          PROGRESS=(cat)
-          echo "::notice title=No progress lines::jq or the progress filter of the harness is missing, so the job log stays quiet; the full stream still lands in the logs artifact"
-        fi
+        # for its own event format, and the fallbacks below are those of ai-agent-run: a filter
+        # that fails, or a runner with no jq, consumes the pipe in silence, so tee never meets a
+        # closed pipe and the stream file stays whole.
+        progress() {
+          if [ -f "$HARNESS_DIR/progress.jq" ] && command -v jq >/dev/null 2>&1; then
+            jq -Rr --unbuffered -f "$HARNESS_DIR/progress.jq" || cat > /dev/null
+          else
+            echo "::notice title=No progress lines::jq or the progress filter of the harness is missing, so the job log stays quiet; the full stream still lands in the logs artifact"
+            cat > /dev/null
+          fi
+        }
         echo "--- Agent progress (elapsed · event · detail), live ---"
         # fd 3 is the job log for the notices of the harness phases. timeout: SIGTERM at the
         # budget, SIGKILL 30s later. tee writes the raw stream (the sidecar and the denied-calls
@@ -385,7 +389,7 @@ runs:
           bash "$HARNESS_DIR/run.sh" \
           2> "$LOG_DIR/session.stderr.log" \
           | tee "$STREAM_FILE" \
-          | "${PROGRESS[@]}"
+          | progress
         EXIT_CODE=${PIPESTATUS[0]}
         set -e
         # The checks of the finished session belong to the harness that ran it: the secret-mask
@@ -418,6 +422,29 @@ runs:
       env:
         UPDATER_PID: ${{ steps.progress.outputs.pid }}
       run: kill "$UPDATER_PID" 2>/dev/null || true
+
+    # A CLI that ends cleanly is no proof that the session answered: a session refused every
+    # write, or that stopped early, exits 0 with nothing on the thread. The task comment is the
+    # session's answer, so a session that left none fails here — and the caller's failure note
+    # then tells the thread, and finalize records a failure instead of a success.
+    - name: Check that the session left its task comment
+      uses: actions/github-script@v9
+      env:
+        REPOSITORY: ${{ steps.context.outputs.repository }}
+        ISSUE_NUMBER: ${{ steps.context.outputs.issue_number }}
+        TASK_MARKER: '<!-- cortex-issue-agent-task run:${{ github.run_id }} -->'
+      with:
+        github-token: ${{ inputs.github_token }}
+        script: |
+          const [owner, repo] = process.env.REPOSITORY.split('/')
+          const comments = await github.paginate(github.rest.issues.listComments, {
+            owner, repo, issue_number: Number(process.env.ISSUE_NUMBER), per_page: 100,
+          })
+          if (comments.some((comment) => (comment.body ?? '').includes(process.env.TASK_MARKER))) {
+            core.info(`The session left its task comment on ${process.env.REPOSITORY}#${process.env.ISSUE_NUMBER}`)
+          } else {
+            core.setFailed(`The session ended without a task comment on ${process.env.REPOSITORY}#${process.env.ISSUE_NUMBER}, so the thread has no answer. denied-calls.md and session.stream.jsonl in the logs artifact say what stopped it.`)
+          }
 
     # Deterministic pass over the stream, not something the agent reports about itself: the
     # tally is only ever useful to the humans who decide what the NEXT allowlist carries.
