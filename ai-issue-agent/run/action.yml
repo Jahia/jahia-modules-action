@@ -356,7 +356,21 @@ runs:
         TIMEOUT_MINUTES=$((JOB_TIMEOUT_MINUTES - RESERVE_MINUTES))
         # Floor of one minute: the failure is then ours (with logs) rather than a cancellation.
         [ "$TIMEOUT_MINUTES" -lt 1 ] && TIMEOUT_MINUTES=1
-        echo "Session on $ISSUE_KEY — budget: ${TIMEOUT_MINUTES}m of wall clock, model: ${AGENT_MODEL:-CLI default}"
+        # The agent learns its deadline as a clock time, which `date -u` checks; the wall clock
+        # starts here, so the prompt build step cannot know it.
+        WRAP_UP_MINUTES=$(( TIMEOUT_MINUTES >= 20 ? 10 : TIMEOUT_MINUTES / 4 ))
+        DEADLINE=$(date -u -d "+${TIMEOUT_MINUTES} minutes" '+%H:%M UTC on %Y-%m-%d')
+        WRAP_UP=$(date -u -d "+$(( TIMEOUT_MINUTES - WRAP_UP_MINUTES )) minutes" '+%H:%M UTC')
+        cat >> "$LOG_DIR/session.prompt.md" <<EOF
+
+        ## Your time
+
+        The run stops you at ${DEADLINE}, ${TIMEOUT_MINUTES} minutes after you start, whether or not
+        you are done. Run \`date -u\` to read the time. By ${WRAP_UP}, close your task comment with
+        what you found, what you collected and the step that remains, even when the work is not
+        finished. A session stopped before it closes its task comment leaves the thread with no answer.
+        EOF
+        echo "Session on $ISSUE_KEY — budget: ${TIMEOUT_MINUTES}m of wall clock, until ${DEADLINE}, model: ${AGENT_MODEL:-CLI default}"
         echo "::group::Prompt given to the agent"
         cat "$LOG_DIR/session.prompt.md"
         echo "::endgroup::"
