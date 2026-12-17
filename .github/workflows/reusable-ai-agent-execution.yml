@@ -15,15 +15,17 @@
 # (`origin`), which can live in another repository. The guard of the issue agent stays in
 # front of this workflow: it takes the lock, and `guard_run_id` lets finalize release it.
 #
-# The payload contract (version 1) is in ai-issue-agent/README.md, section "Dispatched
-# sessions". A field that the payload omits takes its default there.
+# The payload contract (version 2) is in ai-issue-agent/README.md, section "Dispatched
+# sessions". A field that the payload omits takes its default there. The payload names the
+# tier of the session, which wins over the complexity input: the setup resolves the model from
+# the tier, per harness, through the AI_AGENT_MODELS variable of the operator.
 name: AI Agent Execution
 
 on:
   workflow_call:
     inputs:
       payload:
-        description: "JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
+        description: "JSON object: runner, timeout_minutes, model_complexity, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields. See the README of ai-issue-agent."
         type: string
         required: true
       prompt:
@@ -35,11 +37,32 @@ on:
         type: string
         required: false
         default: "jahia-ai"
+      harness:
+        description: "Agent harness of the session: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context, so one workflow can pin its harness while everyone else follows the organization default."
+        type: string
+        required: false
+        default: ""
+      complexity:
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on. The tier the payload names wins over it, so it applies to a payload that names none."
+        type: string
+        required: false
+        default: "medium"
+      models_config:
+        description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
+        type: string
+        required: false
+        default: ""
       tunnel_hosts:
         description: "Internal hosts to reach through the mTLS tunnel (space-separated); must be allowlisted on IT's side."
         type: string
         required: false
         default: "litellm-prod.int.jahia.com"
+      # Vibe
+      vibe_tool_permissions:
+        description: "With harness vibe: a TOML fragment of Vibe tool permissions that is the whole tool policy of the session — the tool rules of the issue agent do not translate (several hold a * in the middle, which the translator refuses), so a vibe session needs this and fails loudly without it."
+        type: string
+        required: false
+        default: ""
 
 jobs:
   plan:
@@ -51,6 +74,7 @@ jobs:
       runs_on: ${{ steps.parse.outputs.runs_on }}
       timeout_minutes: ${{ steps.parse.outputs.timeout_minutes }}
       model: ${{ steps.parse.outputs.model }}
+      model_complexity: ${{ steps.parse.outputs.model_complexity }}
       issue_url: ${{ steps.parse.outputs.issue_url }}
       origin_repository: ${{ steps.parse.outputs.origin_repository }}
       origin_number: ${{ steps.parse.outputs.origin_number }}
@@ -67,7 +91,7 @@ jobs:
       # workflow with the agent account's token, so a legitimate run always carries that
       # account as its actor, and no other account can produce it without the token. Any other
       # dispatch bypassed the gate (requester check, single-agent lock) and the triage (runner,
-      # model and timeout decision), so it is refused before the payload is read. A re-run of a
+      # complexity and timeout decision), so it is refused before the payload is read. A re-run of a
       # legitimate run keeps the original actor and still passes; a test dispatches with the
       # agent account's token, exactly as the triage does.
       - name: Refuse a dispatch that bypassed the triage
@@ -152,19 +176,21 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ needs.plan.outputs.claude_code_version }}
           reuse_installed_claude_code: ${{ needs.plan.outputs.reuse_claude_code }}
           skip_smoke_tests: ${{ needs.plan.outputs.skip_smoke_tests }}
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          vibe_mistral_api_key: ${{ secrets.AI_MISTRAL_AUTH_TOKEN }}
+          vibe_mistral_base_url: ${{ vars.AI_MISTRAL_BASE_URL }}
+          models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
+          complexity: ${{ needs.plan.outputs.model_complexity || inputs.complexity }}
           cortex_ref: ${{ needs.plan.outputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -182,12 +208,13 @@ jobs:
           gpg_key_passphrase: ${{ secrets.AI_AGENT_GPG_KEY_PASSPHRASE }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ needs.plan.outputs.model }}
+          vibe_tool_permissions: ${{ inputs.vibe_tool_permissions }}
           agent_login: ${{ inputs.agent_login }}
           session_index: ${{ needs.plan.outputs.session_index }}
           # The action stops the agent a few minutes before this budget is up, so the
           # artifact uploads below still run with time to spare.
           job_timeout_minutes: ${{ needs.plan.outputs.timeout_minutes }}
-          debug: ${{ needs.plan.outputs.debug }}
+          claude_code_debug: ${{ needs.plan.outputs.debug }}
           jahia_artifacts_url: ${{ steps.session.outputs.artifacts_url }}
           jahia_artifacts_expiry: ${{ steps.session.outputs.artifacts_expiry }}
 
@@ -236,11 +263,11 @@ jobs:
           outcome: ${{ job.status }}
 
   # An AI review dispatched by the triage of reusable-ai-request.yml. Only the runner, the
-  # timeout and the model come from the payload, and the review logic stays in the
+  # timeout and the model complexity come from the payload, and the review logic stays in the
   # ai-pr-review action. No finalize: a review holds no lock and no ledger. The gate of the
   # caller posted the sticky status comment this job updates.
   review:
-    name: Review the PR with Claude Code
+    name: Review the PR with the AI agent
     needs: plan
     if: needs.plan.outputs.trigger == 'review'
     runs-on: ${{ fromJSON(needs.plan.outputs.runs_on) }}
@@ -282,20 +309,22 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         if: success() && steps.pending.outputs.eligible == 'true'
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ needs.plan.outputs.claude_code_version }}
           reuse_installed_claude_code: ${{ needs.plan.outputs.reuse_claude_code }}
           skip_smoke_tests: ${{ needs.plan.outputs.skip_smoke_tests }}
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN_USAGE_PRS }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          vibe_mistral_api_key: ${{ secrets.AI_MISTRAL_AUTH_TOKEN }}
+          vibe_mistral_base_url: ${{ vars.AI_MISTRAL_BASE_URL }}
+          models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
+          complexity: ${{ needs.plan.outputs.model_complexity || inputs.complexity }}
           cortex_ref: ${{ needs.plan.outputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -321,7 +350,7 @@ jobs:
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ needs.plan.outputs.model }}
           post_review: true
-          debug: ${{ needs.plan.outputs.debug }}
+          claude_code_debug: ${{ needs.plan.outputs.debug }}
           status_comment_marker: '<!-- Sticky Pull Request Commentai-pr-review-status -->'
           # The action stops the agent a few minutes before this budget is up, so the logs
           # artifact is still collected.

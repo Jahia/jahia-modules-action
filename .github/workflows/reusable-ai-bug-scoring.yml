@@ -1,6 +1,6 @@
 # This workflow gives a PM score to each open bug of the Jahia organization, with system A2: a
-# deterministic job selects the open issues of type Bug whose PM Score issue field is empty, a
-# Claude Code agent records the factors of each one, and a script adds the points, writes the
+# deterministic job selects the open issues of type Bug whose PM Score issue field is empty, an
+# agent, on the harness of AI_AGENT_HARNESS, records the factors of each one, and a script adds the points, writes the
 # field and posts a breakdown comment. It never changes code, labels or any other field. A person
 # who empties the field asks for a new score.
 #
@@ -41,11 +41,16 @@ on:
         type: number
         required: false
         default: 60
-      model:
-        description: "Model the agent runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim)"
+      complexity:
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
         type: string
         required: false
-        default: "opus"
+        default: "complex"
+      models_config:
+        description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
+        type: string
+        required: false
+        default: ""
       cortex_ref:
         description: "Git ref of the cortex harness to use"
         type: string
@@ -56,6 +61,11 @@ on:
         type: string
         required: false
         default: "stable"
+      harness:
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context."
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
     inputs:
       dry_run:
@@ -78,11 +88,16 @@ on:
         type: number
         required: false
         default: 60
-      model:
-        description: "Model the agent runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim)"
+      complexity:
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
         type: string
         required: false
-        default: "opus"
+        default: "complex"
+      models_config:
+        description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
+        type: string
+        required: false
+        default: ""
       cortex_ref:
         description: "Git ref of the cortex harness to use"
         type: string
@@ -93,6 +108,11 @@ on:
         type: string
         required: false
         default: "stable"
+      harness:
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code."
+        type: string
+        required: false
+        default: ""
 
 jobs:
   select-bugs:
@@ -122,7 +142,7 @@ jobs:
           echo "status=${STATUS}" >> "$GITHUB_OUTPUT"
 
   score:
-    name: Score the bugs with Claude Code
+    name: Score the bugs with the agent
     needs: select-bugs
     if: needs.select-bugs.outputs.has_bugs == 'true'
     # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the flavour, and a hosted label maps to its self-hosted pool.
@@ -146,17 +166,19 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@v2
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ inputs.claude_code_version }}
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          vibe_mistral_api_key: ${{ secrets.AI_MISTRAL_AUTH_TOKEN }}
+          vibe_mistral_base_url: ${{ vars.AI_MISTRAL_BASE_URL }}
+          models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
+          complexity: ${{ inputs.complexity }}
           cortex_ref: ${{ inputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -167,7 +189,6 @@ jobs:
           bugs: ${{ needs.select-bugs.outputs.bugs }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
           field_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
-          model: ${{ inputs.model }}
           dry_run: ${{ inputs.dry_run }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
 

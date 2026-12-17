@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { isDecision, runDecide } from '../src/triage/runDecide'
 
 const DECISION = {
-  version: 1,
+  version: 3,
   outcome: 'decision',
   fallback_reason: null,
   origin: { repo: 'Jahia/sandbox', number: 721, kind: 'issue', comment_id: 99 },
@@ -15,7 +15,6 @@ const DECISION = {
   timeout_minutes: 25,
   execution_repo: 'Jahia/sandbox',
   model_complexity: 'simple',
-  model: 'haiku',
   prompt_brief: 'A short task.',
   reason: 'Short.',
 }
@@ -155,7 +154,7 @@ describe('isDecision', () => {
     'origin',
     'runner',
     'timeout_minutes',
-    'model',
+    'model_complexity',
     'prompt_brief',
     'reason',
     'execution_repo',
@@ -163,9 +162,15 @@ describe('isDecision', () => {
     expect(isDecision(without(field))).toBe(false)
   })
 
+  it('accepts a version 2 decision that still names a model, and ignores it', () => {
+    // The cortex checkout moves to the version 3 contract after this change: during that
+    // window, the decision of a triage still carries both fields.
+    expect(isDecision({ ...DECISION, version: 2, model: 'haiku' })).toBe(true)
+  })
+
   it.each([
     ['a runner that is not a name', { runner: ['self-hosted'] }],
-    ['an unknown model', { model: 'gpt' }],
+    ['an unknown complexity', { model_complexity: 'standard' }],
     ['a timeout that is a string', { timeout_minutes: '25' }],
   ])('refuses %s', (_name, override) => {
     expect(isDecision({ ...DECISION, ...override })).toBe(false)

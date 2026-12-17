@@ -2,7 +2,7 @@
   "name": "ai-bug-scoring",
   "version": "0.0.0",
   "private": true,
-  "description": "PM bug scoring with system A2: deterministic selection, ticket preparation and score writing around a headless Claude Code agent",
+  "description": "PM bug scoring with system A2: deterministic selection, ticket preparation and score writing around a headless agent, on Claude Code or Mistral Vibe",
   "scripts": {
     "build": "tsc",
     "format": "prettier --write \"src/**/*.ts\" \"__tests__/**/*.ts\"",

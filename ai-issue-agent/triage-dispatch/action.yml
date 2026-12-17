@@ -24,10 +24,10 @@ inputs:
     description: 'timeout-minutes of the guard, in minutes. A dispatched session may not run longer than it, or the stale-lock rule reclaims its lock while it runs.'
     required: false
     default: '75'
-  model:
-    description: 'Model of the inline path today, which a fallback keeps.'
+  model_complexity:
+    description: 'Model complexity of the inline path today, which a fallback keeps: simple, medium or complex.'
     required: false
-    default: 'opus'
+    default: 'complex'
   cortex_ref:
     description: 'Git ref of the cortex harness that the dispatched session sets up.'
     required: false
@@ -62,8 +62,8 @@ outputs:
     description: 'The runner flavour of the dispatched session, a name of ai-issue-agent/src/runners.ts.'
   timeout_minutes:
     description: 'The timeout of the dispatched session.'
-  model:
-    description: 'The model alias of the dispatched session.'
+  model_complexity:
+    description: 'The model complexity of the dispatched session. The execution workflow resolves the model from it, per harness.'
   triage_seconds:
     description: 'Seconds that the triage took.'
 

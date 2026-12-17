@@ -1,8 +1,9 @@
 # ai-pr-review
 
 On-demand AI review of a pull request. When a human requests a review from the AI reviewer
-account `jahia-ai`, or from the `Jahia/engineering-ai` team, a headless
-[Claude Code](https://code.claude.com) agent reviews the pull request. The agent runs from inside
+account `jahia-ai`, or from the `Jahia/engineering-ai` team, a headless agent reviews the pull
+request, on the harness that the job set up: [Claude Code](https://code.claude.com) or Mistral
+Vibe ([On Vibe](#on-vibe)). The agent runs from inside
 the [cortex harness](https://github.com/Jahia/cortex), and it reaches the LiteLLM gateway through
 the IT mTLS bastion.
 
@@ -74,8 +75,9 @@ artifacts. `src/build-prompt.py` writes the call, and states the allowlist to th
 | `CORTEX_PATH` | The cortex checkout, which is the working directory of the agent. |
 | `CHECKOUT` | The checkout of the pull request under `sources/` of the cortex checkout. An empty value adds no git rule. |
 | `REVIEWED_SHA` | The head of the pull request that the review reads. |
-| `ALLOWED_TOOLS` | The input `allowed_tools`, to which the script adds the allow rules that name a path of the run. |
-| `DISALLOWED_TOOLS` | The input `disallowed_tools`, to which the script adds the deny rules that name a path of the run. |
+| `ALLOWED_TOOLS` | The input `claude_code_allowed_tools`, to which the script adds the allow rules that name a path of the run. |
+| `DISALLOWED_TOOLS` | The input `claude_code_disallowed_tools`, to which the script adds the deny rules that name a path of the run. |
+| `AGENT_HARNESS` | The harness of the job, `claude-code` when unset. On `vibe`, the script writes the prompt of [On Vibe](#on-vibe). |
 
 The review file is a versioned contract, which `.claude/skills/pr-review/assets/ci-review.md` of
 Cortex states. Its field `contract` names the version, and `src/submit-review.py` refuses a version
@@ -183,8 +185,9 @@ files rather than spending its budget gathering them.
 | `post_review` | no | `true` | `false` = review mode: store the would-be review in `logs_dir/reviews` instead of submitting |
 | `job_timeout_minutes` | no | `75` | The calling job's `timeout-minutes`; the agent's own budget is this minus a 5-minute reserve (see [Timeouts](#timeouts)) |
 | `prefetch_checkout` | no | `true` | Also check the PR head out for the agent; `false` reviews from the diff alone |
-| `allowed_tools` | no | see `action.yml` | Claude Code `--allowedTools` value |
-| `disallowed_tools` | no | see `action.yml` | Claude Code `--disallowedTools` value (a deny rule beats an allow rule) |
+| `claude_code_debug` | no | `false` | Runs the Claude Code CLI with `--debug-file`, into `logs_dir/review.debug.log` |
+| `claude_code_allowed_tools` | no | see `action.yml` | Claude Code `--allowedTools` value |
+| `claude_code_disallowed_tools` | no | see `action.yml` | Claude Code `--disallowedTools` value (a deny rule beats an allow rule) |
 
 ## The pre-fetched context
 
@@ -239,7 +242,7 @@ Three things make this the prep step's job rather than the agent's:
   named under "Not available" in the index — so the agent reads the gap instead of chasing it.
 
 The system prompt that states the tool surface is rendered by `src/build-prompt.py` from the very
-`allowed_tools`/`disallowed_tools` strings passed to the CLI, so the agent is told what it
+`claude_code_allowed_tools`/`claude_code_disallowed_tools` strings passed to the CLI, so the agent is told what it
 may run and the two cannot drift apart. That matters because the agent works from inside
 cortex, whose `CLAUDE.md` mandates routes the allowlist has to agree with: each read is
 allowed under both spellings (`gh pr view` and `gh-wrapper pr view`),
@@ -391,6 +394,35 @@ skips the trail, and prints a `No review trail` warning, in these cases:
 When `pr-review trail --next-round` fails or prints no round, the run records no round and adds no
 row. The prep step then prints a `No review round` warning with the exit status of the command.
 
+## On Vibe
+
+The action follows the `AGENT_HARNESS` that `ai-agent-setup` exported, as the reusable workflow
+resolves it from `inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code'`. On `claude-code`,
+the run step calls the `claude` CLI itself, as this README describes. On any other harness, it
+runs one session through `ai-harnesses/<harness>/run.sh`, the contract of
+[`ai-harnesses`](../ai-harnesses/README.md), and narrates it with the `progress.jq` of the
+harness. Every step before and after the session is the same: the pre-fetch, the review file, the
+submit, the trail, the verification.
+
+On `vibe`:
+
+- `run.sh` translates the same allow and deny lists, the rules of the run included, into the
+  policy of Vibe, and installs the hook that matches the `Bash` rules as Claude Code does. The
+  [table of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) states the translation.
+  An `Edit` path rule also gives the `write_file` rule, so the agent writes the review file and
+  the `--collect` files with `write_file`, and nowhere else. `run.sh` adds the log directory with
+  `--add-dir`.
+- Vibe takes no system prompt, so the session reads `review.session.md`: the prompt, then the tool
+  surface.
+- `build-prompt.py` asks for the skill `pr-review` in plain words, because Vibe reads a headless
+  prompt as text, not as a slash command. The surface names the tools of Vibe, and asks the agent
+  to run each lens and each refutation itself: the subagents of Cortex are agents of Claude Code,
+  and the `task` tool of Vibe starts only its `explore` agent. This is temporary, until Cortex
+  supports several harnesses.
+- `summarize-run.py`, `render-transcript.py`, `denied-calls.py` and `status-comment.mjs` also read
+  the streaming output of Vibe. That output names no model and no cost, so the summary row shows
+  the requested model and `n/a`.
+
 ## Determinism & observability
 
 - Trigger filtering, the eligibility guard, and prompt construction are plain code; the
@@ -499,7 +531,7 @@ secrets/vars `AI_AGENT_GH_ISSUES_PRS_CHORES` (the `jahia-ai` account token, with
 pull-request read/write on the repository, and the right to dismiss a review where the branch
 protection restricts it), `AI_LITELLM_AUTH_TOKEN_USAGE_PRS`,
 `AI_LITELLM_BASE_URL`,
-`AI_LITELLM_ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`,
+`AI_AGENT_MODELS` (whose `claude-code` tiers fill the three aliases),
 `CORTEX_TELEMETRY_TOKEN` (cortex's own usage reporting; a run without it still succeeds and reports nothing),
 plus the mTLS bastion surface
 (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`, `INFRAJAHIA_MTLS_STEP_ROOT`,

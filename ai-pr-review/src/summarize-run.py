@@ -69,12 +69,22 @@ for event in events:
             elif block.get('type') == 'tool_use':
                 print(f"[tool] {block.get('name')} {compact(block.get('input', {}))}")
 
+# The streaming output of Vibe holds no result event and names no model: the turns are its
+# assistant messages, the model is the one the run asked for, and the exit code is the outcome.
+vibe_messages = {e.get('id') for e in events if e.get('type') == 'message' and e.get('role') == 'assistant'}
+vibe = result is None and not models and any(e.get('type') in ('message', 'effect') for e in events)
+if vibe and os.environ.get('AGENT_MODEL'):
+    models.append(f"{os.environ['AGENT_MODEL']} (requested)")
 models_text = ' → '.join(models) if models else 'unknown'
 if subagent_models:
     models_text += f" (subagents: {', '.join(subagent_models)})"
 print(f'[model] {models_text}' + (' — the main thread SWITCHED models' if len(models) > 1 else ''))
 
-if result is None:
+if vibe:
+    outcome = 'success' if str(exit_code) == '0' else f'error (exit {exit_code})'
+    turns, duration, cost = len(vibe_messages), 'n/a', 'n/a'
+    print(f'[end ] {outcome} turns={turns} exit={exit_code}')
+elif result is None:
     outcome, turns, duration, cost = 'no result (crash/kill)', 'n/a', 'n/a', 'n/a'
     print(f'[end ] no result event found, agent exit code {exit_code}')
 else:

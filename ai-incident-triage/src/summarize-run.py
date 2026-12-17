@@ -1,10 +1,12 @@
-"""Summarize one headless Claude Code run from its stream-json output.
+"""Summarize one headless run from its stream: the stream-json of Claude Code or the
+streaming output of Vibe.
 
 Usage: summarize-run.py <stream-file> <label> <exit-code>
 
 Prints a deterministic trace of everything the agent did (tool calls, messages,
 final result) to stdout, writes the final result event next to the stream file
 (<name>.result.json), and appends one row to $GITHUB_STEP_SUMMARY.
+The streaming output of Vibe, which progress.jq narrated live, is reported by its outcome alone.
 Always exits 0 — reporting must not mask the agent's own exit code.
 """
 import json
@@ -49,7 +51,17 @@ for event in events:
     elif etype == 'result':
         result = event
 
-if result is None:
+# The streaming output of Vibe holds no result event and names no model: the turns are its
+# assistant messages, the model is the one the run asked for, and the exit code is the outcome.
+vibe_messages = {e.get('id') for e in events if e.get('type') == 'message' and e.get('role') == 'assistant'}
+vibe = result is None and any(e.get('type') in ('message', 'effect') for e in events)
+
+if vibe:
+    print(f"[model] {os.environ.get('AGENT_MODEL') or 'harness default'} (requested)")
+    outcome = 'success' if str(exit_code) == '0' else f'error (exit {exit_code})'
+    turns, duration, cost = len(vibe_messages), 'n/a', 'n/a'
+    print(f'[end ] {outcome} turns={turns} exit={exit_code}')
+elif result is None:
     outcome, turns, duration, cost = 'no result (crash/kill)', 'n/a', 'n/a', 'n/a'
     print(f'[end ] no result event found, agent exit code {exit_code}')
 else:

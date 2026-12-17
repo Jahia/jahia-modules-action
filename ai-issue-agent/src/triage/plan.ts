@@ -34,7 +34,9 @@ export interface Decision {
   runner: string
   timeout_minutes: number
   execution_repo: string
-  model: 'haiku' | 'sonnet' | 'opus'
+  // How demanding the task is. The payload carries it alone: the execution workflow resolves
+  // the model from it, per harness, where the model names mean something.
+  model_complexity: 'simple' | 'medium' | 'complex'
   prompt_brief: string
   reason: string
   fallback_reason: string | null
@@ -52,8 +54,8 @@ export interface PlanInput {
   // The timeout of the guard: the stale-lock rule reclaims a lock older than it plus a margin, so a
   // dispatched session may not run longer than this.
   timeoutJobMinutes: number
-  // The model of the inline path today, which a fallback keeps.
-  defaultModel: string
+  // The complexity of the fallback path today, which a fallback keeps.
+  defaultComplexity: 'simple' | 'medium' | 'complex'
   cortexRef: string
   owner: string
   serverUrl: string
@@ -100,9 +102,9 @@ const requestBlock = (input: PlanInput): string => {
 
 const buildPayload = (
   input: PlanInput,
-  parameters: { runner: string; timeoutMinutes: number; model: string },
+  parameters: { runner: string; timeoutMinutes: number; modelComplexity: string },
 ): Record<string, unknown> => ({
-  version: 1,
+  version: 2,
   trigger: input.trigger,
   runner: parameters.runner,
   timeout_minutes: clamp(
@@ -110,7 +112,7 @@ const buildPayload = (
     MIN_TIMEOUT_MINUTES,
     MAX_TIMEOUT_MINUTES,
   ),
-  model: parameters.model,
+  model_complexity: parameters.modelComplexity,
   origin: {
     repository: input.origin.repo,
     number: input.origin.number,
@@ -148,7 +150,7 @@ const defaultPlan = (
   const payload = buildPayload(input, {
     runner: DEFAULT_RUNNER,
     timeoutMinutes: input.timeoutJobMinutes,
-    model: input.defaultModel,
+    modelComplexity: input.defaultComplexity,
   })
   const prompt = requestBlock(input)
   const refused = refusal(input, payload, prompt)
@@ -181,7 +183,7 @@ export const planDispatch = (input: PlanInput): DispatchPlan => {
   const payload = buildPayload(input, {
     runner: decision.runner,
     timeoutMinutes: decision.timeout_minutes,
-    model: decision.model,
+    modelComplexity: decision.model_complexity,
   })
   const persona =
     decision.persona === null

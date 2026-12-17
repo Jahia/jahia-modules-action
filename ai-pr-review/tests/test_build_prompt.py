@@ -17,12 +17,12 @@ GIT_READS = ('diff', 'log', 'show', 'grep', 'blame')
 
 
 def run_script(log_dir, allowed_tools, disallowed_tools='', review_round='', cortex_path=None, checkout='',
-               reviewed_sha='', bin_dir=None, path=None):
+               reviewed_sha='', bin_dir=None, path=None, harness=''):
     if cortex_path is None:
         cortex_path = os.path.join(os.path.dirname(log_dir), 'cortex')
     env = dict(os.environ, PR_URL=PR_URL, MARKER='<!-- marker -->', CORTEX_PATH=cortex_path,
                ALLOWED_TOOLS=allowed_tools, DISALLOWED_TOOLS=disallowed_tools, REVIEW_ROUND=review_round,
-               CHECKOUT=checkout, REVIEWED_SHA=reviewed_sha)
+               CHECKOUT=checkout, REVIEWED_SHA=reviewed_sha, AGENT_HARNESS=harness)
     if path is not None:
         env['PATH'] = path
     if bin_dir:
@@ -134,7 +134,7 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn('inside the cortex checkout', raised.exception.stderr)
 
     def test_the_default_deny_list_of_the_action_carries_no_relative_edit_rule(self):
-        default = read_action_default('disallowed_tools')
+        default = read_action_default('claude_code_disallowed_tools')
         self.assertTrue(default.startswith('Edit,'))
         self.assertNotIn('Edit(./**)', default)
 
@@ -221,8 +221,8 @@ class BuildPromptTest(unittest.TestCase):
                 self.assertTrue(any(matches(rule, f'git -C {checkout} {escape}') for rule in denied))
 
     def test_the_default_lists_of_the_action_allow_each_plain_read(self):
-        checkout, allowed, denied, _ = self.run_at_checkout(read_action_default('allowed_tools'),
-                                                            read_action_default('disallowed_tools'))
+        checkout, allowed, denied, _ = self.run_at_checkout(read_action_default('claude_code_allowed_tools'),
+                                                            read_action_default('claude_code_disallowed_tools'))
         allowed, denied = select_bash_rules(allowed), select_bash_rules(denied)
         for read in ('log --oneline -5', 'grep -n foo', 'diff origin/main...HEAD', 'blame README.md', 'show HEAD:a.md'):
             with self.subTest(read=read):
@@ -231,8 +231,8 @@ class BuildPromptTest(unittest.TestCase):
                 self.assertFalse(any(matches(rule, command) for rule in denied))
 
     def test_the_default_allow_list_of_the_action_admits_no_global_option(self):
-        checkout, allowed, _, _ = self.run_at_checkout(read_action_default('allowed_tools'),
-                                                       read_action_default('disallowed_tools'))
+        checkout, allowed, _, _ = self.run_at_checkout(read_action_default('claude_code_allowed_tools'),
+                                                       read_action_default('claude_code_disallowed_tools'))
         allowed = select_bash_rules(allowed)
         options = ('-c core.fsmonitor=sh diff HEAD', '--config-env=core.pager=X log -1', '--exec-path=/tmp show HEAD')
         for option in options:
@@ -366,7 +366,7 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn('The clone is blobless', surface)
 
     def test_the_surface_names_the_words_that_the_deny_list_refuses_in_a_git_read(self):
-        _, _, _, surface = self.run_at_checkout('Read', read_action_default('disallowed_tools'))
+        _, _, _, surface = self.run_at_checkout('Read', read_action_default('claude_code_disallowed_tools'))
         self.assertIn('so search such a word with Grep: `push`, `commit`, `switch`, `checkout`, `reset`, `remote`.',
                       surface)
         _, _, _, surface = self.run_at_checkout('Read', 'Edit')
@@ -402,24 +402,63 @@ class BuildPromptTest(unittest.TestCase):
         self.assertTrue(matches('Bash(git -C * log *)', 'git -C /work/example log -1'))
 
     def test_the_default_lists_of_the_action_mix_no_wildcard_with_the_trailing_prefix(self):
-        for name in ('allowed_tools', 'disallowed_tools'):
+        for name in ('claude_code_allowed_tools', 'claude_code_disallowed_tools'):
             self.assertEqual(re.findall(r'Bash\([^)]*\*[^)]*:\*\)', read_action_default(name)), [], name)
 
     def test_the_default_deny_list_of_the_action_denies_each_git_write_in_a_directory(self):
-        denied = read_action_default('disallowed_tools').split(',')
+        denied = read_action_default('claude_code_disallowed_tools').split(',')
         for write in ('push', 'commit', 'switch', 'checkout', 'reset', 'remote'):
             with self.subTest(write=write):
                 self.assertIn(f'Bash(git -C * {write} *)', denied)
                 self.assertIn(f'Bash(git -C * {write})', denied)
 
     def test_the_default_allow_list_of_the_action_grants_each_verb_of_pr_review(self):
-        allowed = read_action_default('allowed_tools').split(',')
+        allowed = read_action_default('claude_code_allowed_tools').split(',')
         for verb in ('lenses', 'number-lines', 'render', 'record'):
             self.assertIn(f'Bash(pr-review {verb}:*)', allowed)
             self.assertIn(f'Bash(tools/pr-review/bin/pr-review {verb}:*)', allowed)
 
+    def test_on_claude_code_the_prompt_is_the_call_of_the_skill_alone(self):
+        for harness in ('', 'claude-code'):
+            with self.subTest(harness=harness):
+                log_dir = os.path.join(self.root, f'logs-{harness or "unset"}')
+                _, surface = run_build_prompt(log_dir, 'Read,ReportFindings', harness=harness)
+                call = self.read_call(log_dir)
+                self.assertTrue(call.startswith('/pr-review ci '))
+                self.assertEqual(call.count('\n'), 1)
+                self.assertIn('ReportFindings', surface)
+                self.assertNotIn('Mistral Vibe', surface)
+
+    def test_on_vibe_the_prompt_asks_for_the_skill_in_words_and_keeps_the_call(self):
+        """Vibe reads a headless prompt as text, not as a slash command."""
+        log_dir = os.path.join(self.root, 'logs')
+        run_build_prompt(log_dir, 'Read', review_round='2', harness='vibe')
+        call = self.read_call(log_dir)
+        self.assertTrue(call.startswith('Use the Cortex skill `pr-review`: load it with the `skill` tool'))
+        self.assertIn(f"\n/pr-review ci {PR_URL} --context {log_dir}/context --out {log_dir}/reviews/{REVIEW_NAME}",
+                      call)
+        self.assertTrue(call.rstrip('\n').endswith(' --round 2'))
+
+    def test_on_vibe_the_surface_names_the_tools_of_vibe_and_no_subagent(self):
+        _, surface = run_build_prompt(os.path.join(self.root, 'logs'), 'Read,Grep,Task,ReportFindings',
+                                      'Edit,NotebookEdit,MultiEdit', harness='vibe')
+        self.assertIn('- Tools: Read, Grep, Task, Edit(/', surface)
+        self.assertNotIn('ReportFindings,', surface)
+        self.assertNotIn('NotebookEdit', surface)
+        self.assertIn('# This run uses Mistral Vibe', surface)
+        self.assertIn('Write is `write_file`', surface)
+        self.assertIn('Run each lens and each refutation yourself', surface)
+
+    def test_on_vibe_the_lists_of_the_run_stay_those_of_claude_code(self):
+        """run.sh of the vibe harness translates the same lists."""
+        claude_dir, vibe_dir = os.path.join(self.root, 'claude'), os.path.join(self.root, 'vibe')
+        cortex = os.path.join(self.root, 'cortex')
+        claude, _ = run_build_prompt(claude_dir, 'Read,ReportFindings', 'Edit', cortex_path=cortex)
+        vibe, _ = run_build_prompt(vibe_dir, 'Read,ReportFindings', 'Edit', cortex_path=cortex, harness='vibe')
+        self.assertEqual(vibe.replace(vibe_dir, claude_dir), claude)
+
     def test_each_rule_of_an_old_tool_path_has_the_same_rule_on_the_command_name(self):
-        for name in ('allowed_tools', 'disallowed_tools'):
+        for name in ('claude_code_allowed_tools', 'claude_code_disallowed_tools'):
             value = read_action_default(name)
             rules = value.split(',')
             old = re.findall(r'Bash\(tools/([a-z0-9-]+)/bin/\1([^)]*)\)', value)
@@ -429,7 +468,7 @@ class BuildPromptTest(unittest.TestCase):
                     self.assertIn(f'Bash({tool}{rest})', rules)
 
     def test_each_rule_on_the_command_name_of_a_cortex_tool_keeps_its_rule_on_the_old_path(self):
-        for name in ('allowed_tools', 'disallowed_tools'):
+        for name in ('claude_code_allowed_tools', 'claude_code_disallowed_tools'):
             value = read_action_default(name)
             rules = value.split(',')
             tools = set(re.findall(r'Bash\(tools/([a-z0-9-]+)/bin/\1', value))

@@ -1,9 +1,9 @@
 name: AI Issue Agent — Parse dispatch
-description: Deterministic (LLM-free) validation of the payload of a dispatched agent session. Every field is checked against a strict pattern before it becomes an output, because an output is read as an expression later on. The payload contract (version 1) is in ../README.md.
+description: Deterministic (LLM-free) validation of the payload of a dispatched agent session. Every field is checked against a strict pattern before it becomes an output, because an output is read as an expression later on. The payload contract (version 2) is in ../README.md.
 
 inputs:
   payload:
-    description: 'JSON object: runner, timeout_minutes, model, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields.'
+    description: 'JSON object: runner, timeout_minutes, model_complexity, origin {repository, number, target}, session_index, guard_run_id and optional tuning fields.'
     required: true
   prompt:
     description: 'The request of the session. Only its presence is checked here.'
@@ -17,7 +17,9 @@ outputs:
   timeout_minutes:
     description: 'Timeout of the agent job, from 6 to 360 minutes (default 65)'
   model:
-    description: 'Model alias or name (default opus)'
+    description: 'Model a version 1 payload names, which pins the session (default opus). Empty on version 2, where the complexity drives the model the setup resolves.'
+  model_complexity:
+    description: 'The tier a version 2 payload names: simple, medium or complex. Empty on version 1.'
   issue_url:
     description: 'URL of the issue or pull request the session reports on'
   origin_repository:

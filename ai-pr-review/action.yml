@@ -1,5 +1,5 @@
 name: AI PR Review
-description: 'Runs a Claude Code agent from the cortex harness to review one pull request and submit one review: an approval of a clean pull request, a COMMENT with its findings otherwise'
+description: 'Runs an agent from the cortex harness, on the harness ai-agent-setup installed (Claude Code or Mistral Vibe), to review one pull request and submit one review: an approval of a clean pull request, a COMMENT with its findings otherwise'
 
 inputs:
   pr_url:
@@ -12,9 +12,9 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup)'
     required: true
   model:
-    description: 'Model the agent runs on, passed to the Claude Code CLI as --model: either an alias the gateway maps (`opus`, `sonnet`, `haiku` — see ai-agent-setup''s `default_*_model` inputs) or a model name it serves verbatim. Empty means no --model at all, leaving whatever the installed CLI defaults to — and that default moves with `claude_code_version`, which is why this duty pins it here instead. Reviewing is the reasoning-heaviest of the AI duties, so it runs on opus.'
+    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. Reviewing is the reasoning-heaviest of the AI duties: the reusable workflow declares it complex.'
     required: false
-    default: 'opus'
+    default: ''
   marker:
     description: 'Hidden marker string the agent must put in every review body'
     required: false
@@ -23,10 +23,6 @@ inputs:
     description: 'true: submit the review on the PR; false: review mode — store the would-be review under logs_dir/reviews instead (nothing is posted, the review request stays pending)'
     required: false
     default: 'true'
-  debug:
-    description: 'Run the Claude Code CLI with --debug-file: its debug log lands in review.debug.log inside the logs artifact. --debug alone writes it to the config folder of Claude Code, outside the artifact'
-    required: false
-    default: 'false'
   job_timeout_minutes:
     description: 'The timeout-minutes of the job running this action. The agent is stopped a few minutes BEFORE it, by this action, so the trace, the transcript and the logs artifact are still produced — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators.'
     required: false
@@ -43,12 +39,17 @@ inputs:
     description: 'true: the pre-fetch step also checks the pull request head out (blobless clone under the cortex checkout''s sources/), so the agent can read a changed file with its callers around it. The agent cannot do this itself — cortex denies `cd`, so it has no way into a clone it creates. Set false to review from the diff alone on a repository too large to clone inside the budget.'
     required: false
     default: 'true'
-  allowed_tools:
-    description: 'Claude Code --allowedTools value for the agent: read/search tools and read-only git/gh. build-prompt.py adds the three rules that name a path of the run: the write rules of the directory of the review file and of the --collect directory, such as `Edit(//home/runner/work/_temp/pr-review-logs/reviews/**)`, and `python3 -m json.tool` on the review file, the check that the ci mode runs. With a checkout at the reviewed head of the pull request, whose path holds only ASCII letters, digits and `._/@+-`, it adds the five git reads that the inspectors of Cortex run: `git -C <checkout>` followed by `diff`, `log`, `show`, `grep` or `blame`, with the literal path of the checkout. A `*` in place of a path would also match a global option before the subcommand, and `-c core.fsmonitor=<program>` makes git run that program, so a git rule of this list names a literal prefix. A rule that mixes a `*` with the trailing `:*` matches no command: build-prompt.py prints a warning that asks for a prefix with no `*`, and leaves the rule out of the system prompt. The list holds no command that writes a file or switches a checkout on its own, with two exceptions: `pr-review record` writes the trace of the round, and the five git reads write the blobs that they fetch into the `.git` of the checkout. The agent never posts — submitting the review file is a deterministic step of this action. It carries each read as `gh …` and as `gh-wrapper …`: the agent works from inside cortex, whose CLAUDE.md routes gh through that wrapper, and a list that names only one of the two routes denies the agent''s first call for a reason it cannot see. `pr-review` is the one Cortex tool the ci mode of the skill pr-review runs: `lenses` chooses its lenses, `number-lines` prints the diff, each kept row of a hunk behind its line in the head version and a removed row behind an empty column, `render` writes the inline comments of the review file from the findings and the diff, and `record` records the round of the run in the trace, from which a step of this action posts the row of the trail Review Logs. `lenses`, `number-lines` and `render` read files and print, and `record` writes the trace under `scratchpad/reviews` of the cortex checkout. ai-agent-setup puts the command of the tool on the PATH. Each rule that names a Cortex command has a twin on the old path of the tool, `tools/<tool>/bin/<tool>`, which a cortex skill may name. The system prompt states this list and the rules that build-prompt.py adds (the script renders them), so widening it here widens what the agent is told it may do.'
+  # Claude Code
+  claude_code_debug:
+    description: 'Run the Claude Code CLI with --debug-file: its debug log lands in review.debug.log inside the logs artifact. --debug alone writes it to the config folder of Claude Code, outside the artifact'
+    required: false
+    default: 'false'
+  claude_code_allowed_tools:
+    description: 'Claude Code --allowedTools value for the agent: the tool rules of the review, in the rule syntax of Claude Code. Read/search tools and read-only git/gh. build-prompt.py adds the three rules that name a path of the run: the write rules of the directory of the review file and of the --collect directory, such as `Edit(//home/runner/work/_temp/pr-review-logs/reviews/**)`, and `python3 -m json.tool` on the review file, the check that the ci mode runs. With a checkout at the reviewed head of the pull request, whose path holds only ASCII letters, digits and `._/@+-`, it adds the five git reads that the inspectors of Cortex run: `git -C <checkout>` followed by `diff`, `log`, `show`, `grep` or `blame`, with the literal path of the checkout. A `*` in place of a path would also match a global option before the subcommand, and `-c core.fsmonitor=<program>` makes git run that program, so a git rule of this list names a literal prefix. A rule that mixes a `*` with the trailing `:*` matches no command: build-prompt.py prints a warning that asks for a prefix with no `*`, and leaves the rule out of the system prompt. The list holds no command that writes a file or switches a checkout on its own, with two exceptions: `pr-review record` writes the trace of the round, and the five git reads write the blobs that they fetch into the `.git` of the checkout. The agent never posts — submitting the review file is a deterministic step of this action. It carries each read as `gh …` and as `gh-wrapper …`: the agent works from inside cortex, whose CLAUDE.md routes gh through that wrapper, and a list that names only one of the two routes denies the agent''s first call for a reason it cannot see. `pr-review` is the one Cortex tool the ci mode of the skill pr-review runs: `lenses` chooses its lenses, `number-lines` prints the diff, each kept row of a hunk behind its line in the head version and a removed row behind an empty column, `render` writes the inline comments of the review file from the findings and the diff, and `record` records the round of the run in the trace, from which a step of this action posts the row of the trail Review Logs. `lenses`, `number-lines` and `render` read files and print, and `record` writes the trace under `scratchpad/reviews` of the cortex checkout. ai-agent-setup puts the command of the tool on the PATH. Each rule that names a Cortex command has a twin on the old path of the tool, `tools/<tool>/bin/<tool>`, which a cortex skill may name. The system prompt states this list and the rules that build-prompt.py adds (the script renders them), so widening it here widens what the agent is told it may do.'
     required: false
     default: 'Read,Grep,Glob,Skill,Task,Agent,TodoWrite,ReportFindings,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git branch --show-current),Bash(git branch --list),Bash(git branch -a),Bash(git branch -r),Bash(git rev-parse:*),Bash(git ls-files:*),Bash(git blame:*),Bash(git cat-file:*),Bash(git merge-base:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*),Bash(gh repo view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr view:*),Bash(gh-wrapper pr view:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr diff:*),Bash(gh-wrapper pr diff:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr checks:*),Bash(gh-wrapper pr checks:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue view:*),Bash(gh-wrapper issue view:*),Bash(tools/gh-wrapper/bin/gh-wrapper repo view:*),Bash(gh-wrapper repo view:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(grep:*),Bash(cut:*),Bash(diff:*),Bash(tools/pr-review/bin/pr-review lenses:*),Bash(pr-review lenses:*),Bash(tools/pr-review/bin/pr-review number-lines:*),Bash(pr-review number-lines:*),Bash(tools/pr-review/bin/pr-review render:*),Bash(pr-review render:*),Bash(tools/pr-review/bin/pr-review record:*),Bash(pr-review record:*)'
-  disallowed_tools:
-    description: 'Claude Code --disallowedTools value. A deny rule beats an allow rule, including one the cloned repository''s own settings could carry: editing tools, every way a review could reach the forge or rewrite history, and the options of allowed commands that write (--output) or execute (--upload-pack). Each write is denied in every spelling that reaches it — `git push`, `git -C <dir> push`, `gh pr comment`, `gh-wrapper pr comment` and `tools/gh-wrapper/bin/gh-wrapper pr comment` are five prefixes, and a rule matches one prefix, so leaving any of them out leaves the write reachable. Each rule that names a Cortex command has a twin on the old path of the tool, `tools/<tool>/bin/<tool>`, which a cortex skill may name. A `git -C <dir>` write takes two rules, such as `git -C * push *` and `git -C * push`: Claude Code reads a rule that mixes a `*` with the trailing `:*` as a prefix that matches no command, and build-prompt.py prints a warning for such a rule and leaves it out of the system prompt. The bare `Edit` names the Edit tool. build-prompt.py adds the rule that names a path of the run, whatever list the caller passes: `Edit(//<cortex_path>/**)`, which denies a write in the cortex checkout, the working directory of the agent, and in the checkout of the pull request under its `sources/`. When it adds the five git reads, it also adds their fences, which README.md lists. A path rule of Edit applies to the Write tool and to the target of a Bash redirection too. Never pass `Edit(./**)`: Claude Code 2.1.325 matches it in the `--add-dir` log directory as well, so it denies the write of the review file.'
+  claude_code_disallowed_tools:
+    description: 'Claude Code --disallowedTools value: the deny rules of the review, in the rule syntax of Claude Code. A deny rule beats an allow rule, including one the cloned repository''s own settings could carry: editing tools, every way a review could reach the forge or rewrite history, and the options of allowed commands that write (--output) or execute (--upload-pack). Each write is denied in every spelling that reaches it — `git push`, `git -C <dir> push`, `gh pr comment`, `gh-wrapper pr comment` and `tools/gh-wrapper/bin/gh-wrapper pr comment` are five prefixes, and a rule matches one prefix, so leaving any of them out leaves the write reachable. Each rule that names a Cortex command has a twin on the old path of the tool, `tools/<tool>/bin/<tool>`, which a cortex skill may name. A `git -C <dir>` write takes two rules, such as `git -C * push *` and `git -C * push`: Claude Code reads a rule that mixes a `*` with the trailing `:*` as a prefix that matches no command, and build-prompt.py prints a warning for such a rule and leaves it out of the system prompt. The bare `Edit` names the Edit tool. build-prompt.py adds the rule that names a path of the run, whatever list the caller passes: `Edit(//<cortex_path>/**)`, which denies a write in the cortex checkout, the working directory of the agent, and in the checkout of the pull request under its `sources/`. When it adds the five git reads, it also adds their fences, which README.md lists. A path rule of Edit applies to the Write tool and to the target of a Bash redirection too. Never pass `Edit(./**)`: Claude Code 2.1.325 matches it in the `--add-dir` log directory as well, so it denies the write of the review file.'
     required: false
     default: 'Edit,NotebookEdit,MultiEdit,Bash(git push:*),Bash(git commit:*),Bash(git switch:*),Bash(git checkout:*),Bash(git reset:*),Bash(git remote:*),Bash(git * --output*),Bash(git * --upload-pack*),Bash(git -C * push *),Bash(git -C * push),Bash(git -C * commit *),Bash(git -C * commit),Bash(git -C * switch *),Bash(git -C * switch),Bash(git -C * checkout *),Bash(git -C * checkout),Bash(git -C * reset *),Bash(git -C * reset),Bash(git -C * remote *),Bash(git -C * remote),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh pr edit:*),Bash(gh pr ready:*),Bash(gh pr merge:*),Bash(gh pr close:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh api:*),Bash(gh release:*),Bash(gh workflow:*),Bash(gh secret:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr create:*),Bash(gh-wrapper pr create:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr comment:*),Bash(gh-wrapper pr comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr review:*),Bash(gh-wrapper pr review:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr edit:*),Bash(gh-wrapper pr edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr ready:*),Bash(gh-wrapper pr ready:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*),Bash(gh-wrapper pr merge:*),Bash(tools/gh-wrapper/bin/gh-wrapper pr close:*),Bash(gh-wrapper pr close:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue create:*),Bash(gh-wrapper issue create:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment:*),Bash(gh-wrapper issue comment:*),Bash(tools/gh-wrapper/bin/gh-wrapper issue edit:*),Bash(gh-wrapper issue edit:*),Bash(tools/gh-wrapper/bin/gh-wrapper api:*),Bash(gh-wrapper api:*)'
 
@@ -60,6 +61,18 @@ outputs:
 runs:
   using: 'composite'
   steps:
+    # Claude Code runs through the CLI call of the run step below; any other harness runs through
+    # the phase scripts of ai-harnesses/<harness>, the contract of ai-harnesses/README.md.
+    - name: Resolve the agent harness
+      id: harness
+      shell: bash
+      run: |
+        HARNESS="${AGENT_HARNESS:-claude-code}"
+        DIR=$(bash "$GITHUB_ACTION_PATH/../ai-harnesses/resolve.sh" "$HARNESS")
+        echo "Agent harness: $HARNESS ($DIR)"
+        echo "name=$HARNESS" >> "$GITHUB_OUTPUT"
+        echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
     - name: Prepare the review prompt and the log directory
       id: prep
       shell: bash
@@ -71,11 +84,13 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         CORTEX_PATH: ${{ inputs.cortex_path }}
         PREFETCH_CHECKOUT: ${{ inputs.prefetch_checkout }}
-        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        # build-prompt.py writes the prompt of this harness.
+        AGENT_HARNESS: ${{ steps.harness.outputs.name }}
         # build-prompt.py renders these into the system prompt: the agent is told what it
         # may run instead of discovering it one denial at a time.
-        ALLOWED_TOOLS: ${{ inputs.allowed_tools }}
-        DISALLOWED_TOOLS: ${{ inputs.disallowed_tools }}
+        ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools }}
+        DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
         # First thing, before anything that can fail: the upload steps need this directory to
@@ -84,17 +99,23 @@ runs:
         mkdir -p "$LOG_DIR"
         # The resolved path, which every step and the write rules of build-prompt.py name.
         LOG_DIR=$(cd "$LOG_DIR" && pwd -P)
-        AGENT="Claude Code $(claude --version 2>/dev/null | head -1 || echo '(version unknown)')"
-        # Name the model that answers, not the alias we asked for: the alias is ours, the
-        # deployment behind it is the gateway's, and only the latter tells a reader of the
-        # comment which model wrote it. An unset alias variable means the CLI sends the alias
-        # through untranslated, so the alias is then the honest answer.
-        case "$AGENT_MODEL" in
-          opus)   MODEL_LABEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-$AGENT_MODEL}" ;;
-          sonnet) MODEL_LABEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-$AGENT_MODEL}" ;;
-          haiku)  MODEL_LABEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-$AGENT_MODEL}" ;;
-          *)      MODEL_LABEL="$AGENT_MODEL" ;;
-        esac
+        if [ "$AGENT_HARNESS" = "claude-code" ]; then
+          AGENT="Claude Code $(claude --version 2>/dev/null | head -1 || echo '(version unknown)')"
+          # Name the model that answers, not the alias we asked for: the alias is ours, the
+          # deployment behind it is the gateway's, and only the latter tells a reader of the
+          # comment which model wrote it. An unset alias variable means the CLI sends the alias
+          # through untranslated, so the alias is then the honest answer.
+          case "$AGENT_MODEL" in
+            opus)   MODEL_LABEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-$AGENT_MODEL}" ;;
+            sonnet) MODEL_LABEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-$AGENT_MODEL}" ;;
+            haiku)  MODEL_LABEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-$AGENT_MODEL}" ;;
+            *)      MODEL_LABEL="$AGENT_MODEL" ;;
+          esac
+        else
+          # ai-agent-setup exports the version that the CLI of every harness prints, such as "vibe 3.2.4".
+          AGENT="${AGENT_CLI_VERSION:-$AGENT_HARNESS}"
+          MODEL_LABEL="$AGENT_MODEL"
+        fi
         [ -n "$MODEL_LABEL" ] && AGENT="$AGENT · model: $MODEL_LABEL"
         export AGENT
         # Fetch the pull request BEFORE the agent starts, not through it. Every fetch the
@@ -242,8 +263,10 @@ runs:
       working-directory: ${{ inputs.cortex_path }}
       env:
         GH_TOKEN: ${{ inputs.github_token }}
-        CLAUDE_DEBUG: ${{ inputs.debug }}
-        AGENT_MODEL: ${{ inputs.model }}
+        CLAUDE_DEBUG: ${{ inputs.claude_code_debug }}
+        AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        AGENT_HARNESS: ${{ steps.harness.outputs.name }}
+        HARNESS_DIR: ${{ steps.harness.outputs.dir }}
         JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         PR_KEY: ${{ steps.prep.outputs.pr_key }}
@@ -285,43 +308,79 @@ runs:
         cat "$LOG_DIR/review.system.md"
         echo "::endgroup::"
         STREAM_FILE="$LOG_DIR/review.stream.jsonl"
-        DEBUG_FILE=""
-        [ "$CLAUDE_DEBUG" = "true" ] && DEBUG_FILE="$LOG_DIR/review.debug.log"
-        # --model rather than ANTHROPIC_MODEL: the flag is scoped to this one invocation, so a
-        # job that later runs another agent does not silently inherit this duty's choice.
-        MODEL_FLAG=""
-        [ -n "$AGENT_MODEL" ] && MODEL_FLAG="--model $AGENT_MODEL"
-        echo "Agent budget: ${TIMEOUT_MINUTES}m of wall clock, model: ${AGENT_MODEL:-CLI default}"
-        echo "--- Agent progress (elapsed · event · detail), live ---"
-        # --add-dir: the log dir lives outside the cortex cwd, which Claude Code otherwise refuses
-        # timeout: SIGTERM at the budget, SIGKILL 30s later if the CLI does not exit on its own.
-        # The stream-json stdout goes through stream-progress.py rather than straight to a file:
-        # it writes the raw stream to $STREAM_FILE *and* narrates it here as it arrives, so this
-        # step reads like any build step instead of staying silent until the agent is done.
         # set +e / PIPESTATUS: the pipeline must report the agent's exit code, not the narrator's.
         set +e
-        timeout --signal=TERM --kill-after=30s "${TIMEOUT_MINUTES}m" \
-          claude -p "$(cat "$LOG_DIR/review.prompt.md")" \
-          --append-system-prompt "$(cat "$LOG_DIR/review.system.md")" \
-          --allowedTools "$ALLOWED_TOOLS" \
-          --disallowedTools "$DISALLOWED_TOOLS" \
-          --add-dir "$LOG_DIR" \
-          --permission-mode dontAsk \
-          --output-format stream-json \
-          --verbose ${DEBUG_FILE:+--debug-file "$DEBUG_FILE"} $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
-          2> "$LOG_DIR/review.stderr.log" \
-          | python3 -u "$GITHUB_ACTION_PATH/src/stream-progress.py" "$STREAM_FILE"
-        EXIT_CODE=${PIPESTATUS[0]}
-        set -e
-        # ai-agent-setup sets CORTEX_MASK_MOD_DIR. The init event lists a mod of --plugin-dir as
-        # <name>@inline once Claude Code loads it, and the anchor reads that event alone, because
-        # a tool input of the model can contain the same text.
-        if ! grep -m1 '^{"type":"system","subtype":"init"' "$STREAM_FILE" 2>/dev/null \
-            | grep -q '"source":"cortex-secret-mask@inline"'; then
-          echo "::warning title=No secret mask::the init event of the stream names no cortex-secret-mask, so the session ran with no mask or died before its init event"
+        if [ "$AGENT_HARNESS" = "claude-code" ]; then
+          DEBUG_FILE=""
+          [ "$CLAUDE_DEBUG" = "true" ] && DEBUG_FILE="$LOG_DIR/review.debug.log"
+          # --model rather than ANTHROPIC_MODEL: the flag is scoped to this one invocation, so a
+          # job that later runs another agent does not silently inherit this duty's choice.
+          MODEL_FLAG=""
+          [ -n "$AGENT_MODEL" ] && MODEL_FLAG="--model $AGENT_MODEL"
+          echo "Agent budget: ${TIMEOUT_MINUTES}m of wall clock, model: ${AGENT_MODEL:-CLI default}"
+          echo "--- Agent progress (elapsed · event · detail), live ---"
+          # --add-dir: the log dir lives outside the cortex cwd, which Claude Code otherwise refuses
+          # timeout: SIGTERM at the budget, SIGKILL 30s later if the CLI does not exit on its own.
+          # The stream-json stdout goes through stream-progress.py rather than straight to a file:
+          # it writes the raw stream to $STREAM_FILE *and* narrates it here as it arrives, so this
+          # step reads like any build step instead of staying silent until the agent is done.
+          timeout --signal=TERM --kill-after=30s "${TIMEOUT_MINUTES}m" \
+            claude -p "$(cat "$LOG_DIR/review.prompt.md")" \
+            --append-system-prompt "$(cat "$LOG_DIR/review.system.md")" \
+            --allowedTools "$ALLOWED_TOOLS" \
+            --disallowedTools "$DISALLOWED_TOOLS" \
+            --add-dir "$LOG_DIR" \
+            --permission-mode dontAsk \
+            --output-format stream-json \
+            --verbose ${DEBUG_FILE:+--debug-file "$DEBUG_FILE"} $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
+            2> "$LOG_DIR/review.stderr.log" \
+            | python3 -u "$GITHUB_ACTION_PATH/src/stream-progress.py" "$STREAM_FILE"
+          EXIT_CODE=${PIPESTATUS[0]}
+          # ai-agent-setup sets CORTEX_MASK_MOD_DIR. The init event lists a mod of --plugin-dir as
+          # <name>@inline once Claude Code loads it, and the anchor reads that event alone, because
+          # a tool input of the model can contain the same text.
+          if ! grep -m1 '^{"type":"system","subtype":"init"' "$STREAM_FILE" 2>/dev/null \
+              | grep -q '"source":"cortex-secret-mask@inline"'; then
+            echo "::warning title=No secret mask::the init event of the stream names no cortex-secret-mask, so the session ran with no mask or died before its init event"
+          fi
+          # --debug-file also links <dir>/latest to the log, which the upload would copy twice.
+          rm -f "$LOG_DIR/latest"
+        else
+          # Every other harness runs one session through its phase scripts, as ai-agent-run does:
+          # its run.sh translates the tool rules of Claude Code into its own policy, adds the log
+          # directory to the directories it may write, and execs the CLI, so the exit code stays ours.
+          # The harness takes no system prompt of its own, so the session reads the surface after the call.
+          export PROMPT_FILE="$LOG_DIR/review.session.md"
+          { cat "$LOG_DIR/review.prompt.md"; echo ""; cat "$LOG_DIR/review.system.md"; } > "$PROMPT_FILE"
+          export BUDGET_MINUTES="$TIMEOUT_MINUTES"
+          export INPUT_CLAUDE_CODE_ALLOWED_TOOLS="$ALLOWED_TOOLS"
+          export INPUT_CLAUDE_CODE_DISALLOWED_TOOLS="$DISALLOWED_TOOLS"
+          # One job-log line per stream event, through the filter of the harness; a filter that
+          # fails, or a runner with no jq, consumes the pipe in silence so tee keeps the stream whole.
+          progress() {
+            if [ -f "$HARNESS_DIR/progress.jq" ] && command -v jq >/dev/null 2>&1; then
+              jq -Rr --unbuffered -f "$HARNESS_DIR/progress.jq" || cat > /dev/null
+            else
+              echo "::notice title=No progress lines::jq or the progress filter of the harness is missing, so the job log stays quiet; the full stream still lands in the logs artifact"
+              cat > /dev/null
+            fi
+          }
+          echo "Agent budget: ${TIMEOUT_MINUTES}m of wall clock, model: ${AGENT_MODEL:-harness default}"
+          echo "--- Agent progress (elapsed · event · detail), live ---"
+          # fd 3 is the job log for the notices of the harness phases.
+          exec 3>&1
+          timeout --signal=TERM --kill-after=30s "${TIMEOUT_MINUTES}m" \
+            bash "$HARNESS_DIR/run.sh" \
+            2> "$LOG_DIR/review.stderr.log" \
+            | tee "$STREAM_FILE" \
+            | progress
+          EXIT_CODE=${PIPESTATUS[0]}
+          exec 3>&-
+          if [ -f "$HARNESS_DIR/after-run.sh" ]; then
+            bash "$HARNESS_DIR/after-run.sh" || echo "::warning::the after-run phase of the harness exited $?"
+          fi
         fi
-        # --debug-file also links <dir>/latest to the log, which the upload would copy twice.
-        rm -f "$LOG_DIR/latest"
+        set -e
         # --no-trace: the run was just narrated live, no need to replay every event here.
         python3 "$GITHUB_ACTION_PATH/src/summarize-run.py" "$STREAM_FILE" "$PR_KEY" "$EXIT_CODE" --no-trace
         # The artifact gets the full human-readable transcript (the console shows the compact trace)

@@ -36,7 +36,9 @@ export const isDecision = (value: unknown): value is Decision =>
   isOrigin(value.origin) &&
   typeof value.runner === 'string' &&
   Number.isInteger(value.timeout_minutes) &&
-  (value.model === 'haiku' || value.model === 'sonnet' || value.model === 'opus') &&
+  (value.model_complexity === 'simple' ||
+    value.model_complexity === 'medium' ||
+    value.model_complexity === 'complex') &&
   typeof value.prompt_brief === 'string' &&
   typeof value.reason === 'string' &&
   typeof value.execution_repo === 'string'

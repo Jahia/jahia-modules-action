@@ -4,9 +4,11 @@ import * as core from '@actions/core'
 import * as github from '@actions/github'
 import { buildContext, readEvent } from './context'
 import { dispatchWorkflow } from './dispatch'
+import { followTranscript } from './followTranscript'
 import type { DispatchPlan, Trigger } from './plan'
 import { planDispatch } from './plan'
 import { runDecide } from './runDecide'
+import { runVibeTriage } from './vibeTriage'
 
 // triage-dispatch entry point: the guard admitted a session, and this step decides how it runs and
 // starts it as a dispatched workflow. It never fails the job. Whatever goes wrong, the output
@@ -40,6 +42,18 @@ const readTrigger = (): Trigger => {
   return value
 }
 
+type Complexity = 'simple' | 'medium' | 'complex'
+
+const readComplexity = (): Complexity => {
+  const value = core.getInput('model_complexity') || 'complex'
+  if (value !== 'simple' && value !== 'medium' && value !== 'complex') {
+    throw new Error(
+      `model_complexity must be simple, medium or complex, got ${JSON.stringify(value)}`,
+    )
+  }
+  return value
+}
+
 const run = async (): Promise<void> => {
   core.setOutput('dispatched', 'false')
   core.setOutput('run_id', '')
@@ -68,25 +82,44 @@ const run = async (): Promise<void> => {
     const directory = join(cortexPath, 'scratchpad', 'jahia-ai-triage')
     mkdirSync(directory, { recursive: true })
     const contextPath = join(directory, 'context.json')
-    writeFileSync(contextPath, JSON.stringify(buildContext(parsed, trigger)))
+    const context = buildContext(parsed, trigger)
+    writeFileSync(contextPath, JSON.stringify(context))
 
+    // The harness that ai-agent-setup installed for this job, from AI_AGENT_HARNESS.
+    const named = process.env.AGENT_HARNESS ?? ''
+    const harness = named === '' ? 'claude-code' : named
+    core.info(`Triage harness: ${harness}`)
     const started = Date.now()
-    const result = await runDecide({
-      command: 'jahia-ai-triage',
-      args: [
-        'decide',
-        '--refusals',
-        '--context',
-        contextPath,
-        '--budget-seconds',
-        String(budgetSeconds),
-        '--log',
-        join(directory, 'decisions.ndjson'),
-      ],
-      cwd: cortexPath,
-      // The tool holds the budget. This is the second line, a little above it.
-      timeoutMs: (budgetSeconds + 30) * 1000,
+    const follower = followTranscript(directory, started, (line) => {
+      core.info(line)
     })
+    const result =
+      harness === 'vibe'
+        ? await runVibeTriage({
+            // The bundle runs from ai-issue-agent/triage-dispatch/dist.
+            harnessDir: join(__dirname, '..', '..', '..', 'ai-harnesses', 'vibe'),
+            cortexPath,
+            directory,
+            context: context as unknown as Record<string, unknown>,
+            budgetSeconds,
+          })
+        : await runDecide({
+            command: 'jahia-ai-triage',
+            args: [
+              'decide',
+              '--refusals',
+              '--context',
+              contextPath,
+              '--budget-seconds',
+              String(budgetSeconds),
+              '--log',
+              join(directory, 'decisions.ndjson'),
+            ],
+            cwd: cortexPath,
+            // The tool holds the budget. This is the second line, a little above it.
+            timeoutMs: (budgetSeconds + 30) * 1000,
+          })
+    follower.stop()
     const triageSeconds = Math.round((Date.now() - started) / 1000)
     if (!result.ok) core.warning(`The triage gave no decision: ${result.reason}`)
 
@@ -118,11 +151,18 @@ const run = async (): Promise<void> => {
       guardRunId: Number(process.env.GITHUB_RUN_ID ?? '0'),
       sessionIndex: Number(core.getInput('session_index') || '1'),
       timeoutJobMinutes,
-      defaultModel: core.getInput('model') || 'opus',
+      defaultComplexity: readComplexity(),
       cortexRef: core.getInput('cortex_ref') || 'main',
       owner: process.env.GITHUB_REPOSITORY_OWNER ?? '',
       serverUrl: process.env.GITHUB_SERVER_URL ?? 'https://github.com',
     })
+
+    core.startGroup('Dispatch payload')
+    core.info(JSON.stringify(plan.payload, null, 2))
+    core.endGroup()
+    core.startGroup('Prompt sent to the agent')
+    core.info(plan.prompt)
+    core.endGroup()
 
     const dispatched = await dispatchWorkflow({
       octokit: github.getOctokit(token),
@@ -140,11 +180,11 @@ const run = async (): Promise<void> => {
     core.setOutput('source', plan.source)
     core.setOutput('runner', runner)
     core.setOutput('timeout_minutes', String(plan.payload.timeout_minutes))
-    core.setOutput('model', String(plan.payload.model))
+    core.setOutput('model_complexity', String(plan.payload.model_complexity))
     core.setOutput('triage_seconds', String(triageSeconds))
     const where = dispatched.url === '' ? '' : `: run ${dispatched.id}, ${dispatched.url}`
     core.notice(
-      `Dispatched ${workflow} on ${runner}, ${String(plan.payload.timeout_minutes)} min, ${String(plan.payload.model)} (${plan.source})${where}`,
+      `Dispatched ${workflow} on ${runner}, ${String(plan.payload.timeout_minutes)} min, ${String(plan.payload.model_complexity)} complexity (${plan.source})${where}`,
     )
 
     try {
@@ -154,7 +194,7 @@ const run = async (): Promise<void> => {
         note: plan.note === '' ? '(none)' : plan.note,
         runner: `\`${runner}\``,
         timeout_minutes: `\`${String(plan.payload.timeout_minutes)}\``,
-        model: `\`${String(plan.payload.model)}\``,
+        model_complexity: `\`${String(plan.payload.model_complexity)}\``,
         persona: `\`${decision?.persona ?? 'none'}\``,
         decided_execution_repo: `\`${decision?.execution_repo ?? 'none'}\``,
         reason: decision?.reason ?? 'none',

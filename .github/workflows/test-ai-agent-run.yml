@@ -1,18 +1,29 @@
 # Live test of the ai-agent-run composite action: dispatch it, and the run fails unless the
 # agent wrote the file the prompt names. The mTLS broker serves dispatch runs of this
 # repository, so the test runs here and not in a consumer. The checkout and the local
-# ./ai-agent-run reference follow the dispatched ref, so dispatching a branch tests the
-# branch's version of the action; the tunnel and the setup stay on the released @v2.
+# ./ai-agent-setup and ./ai-agent-run references follow the dispatched ref, so dispatching a
+# branch tests the branch's version of both actions; the tunnel stays on the released @v2.
 name: Test ai-agent-run
 
 on:
   workflow_dispatch:
     inputs:
-      model:
-        description: "Model the agent runs on (an opus/sonnet/haiku alias the LiteLLM gateway maps)"
+      harness:
+        description: "Agent harness of the run: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization variable, then to claude-code."
+        type: choice
+        options: ["", "claude-code", "vibe"]
+        required: false
+        default: ""
+      complexity:
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the models_config (the AI_AGENT_MODELS organization variable) and becomes the model the agent runs on, so the workflow names a tier and the variable names the models — the tier names stay stable while the models evolve."
         type: string
         required: false
-        default: "sonnet"
+        default: "medium"
+      models_config:
+        description: "The model policy of both harnesses as one JSON object — override of the AI_AGENT_MODELS organization variable for this workflow. Empty reads the variable."
+        type: string
+        required: false
+        default: ""
       claude_code_version:
         description: "Claude Code CLI version to install"
         type: string
@@ -49,17 +60,17 @@ jobs:
           server-ca: ${{ secrets.INFRAJAHIA_MTLS_SERVER_CA }}
           canary-url: ${{ vars.AI_LITELLM_BASE_URL }}/health/liveliness
 
-      - name: Set up Claude Code and the cortex harness
+      - name: Set up the agent harness and the cortex checkout
         id: setup
-        uses: jahia/jahia-modules-action/ai-agent-setup@v2
+        uses: ./ai-agent-setup
         with:
+          harness: ${{ inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code' }}
           claude_code_version: ${{ inputs.claude_code_version }}
           anthropic_base_url: ${{ vars.AI_LITELLM_BASE_URL }}
           anthropic_auth_token: ${{ secrets.AI_LITELLM_AUTH_TOKEN }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          default_opus_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_OPUS_MODEL }}
-          default_sonnet_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_SONNET_MODEL }}
-          default_haiku_model: ${{ vars.AI_LITELLM_ANTHROPIC_DEFAULT_HAIKU_MODEL }}
+          models_config: ${{ inputs.models_config || vars.AI_AGENT_MODELS }}
+          complexity: ${{ inputs.complexity }}
           cortex_ref: ${{ inputs.cortex_ref }}
           cortex_telemetry_token: ${{ secrets.CORTEX_TELEMETRY_TOKEN }}
           github_token: ${{ secrets.AI_AGENT_GH_ISSUES_PRS_CHORES }}
@@ -68,11 +79,11 @@ jobs:
         id: run
         uses: ./ai-agent-run
         with:
-          prompt: "Write a haiku about scheduled CI agents to ${{ runner.temp }}/agent-run-test/haiku.md with the Write tool, then stop. Do nothing else."
+          prompt: "Write a haiku about scheduled CI agents to ${{ runner.temp }}/agent-run-test/haiku.md, then stop. Do nothing else."
           # runner.temp is absolute, so the single leading / renders the // of an absolute
-          # path rule; a second slash here renders /// and the rule never matches.
-          allowed_tools: "Edit(/${{ runner.temp }}/agent-run-test/**)"
-          model: ${{ inputs.model }}
+          # path rule; a second slash here renders /// and the rule never matches. On vibe,
+          # run.sh translates this rule into the tool policy of the run's VIBE_HOME.
+          claude_code_allowed_tools: "Edit(/${{ runner.temp }}/agent-run-test/**)"
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/agent-run-test
           job_timeout_minutes: 20

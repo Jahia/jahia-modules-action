@@ -51,6 +51,29 @@ describe('traceRun', () => {
     expect(trace.result).toBeNull()
   })
 
+  it('reports a Vibe session by its exit code and its requested model', () => {
+    const vibeStream = [
+      { type: 'message', id: 'm-1', role: 'user', content: [{ type: 'text', text: 'score' }] },
+      { type: 'effect', id: 'e-1', title: 'write_file', state: { status: 'succeeded' } },
+      { type: 'message', id: 'm-2', role: 'assistant', content: [{ type: 'text', text: 'Jud' }] },
+      // Vibe repeats an entry at each update: the same message counts once.
+      {
+        type: 'message',
+        id: 'm-2',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Judged' }],
+      },
+    ]
+    const trace = traceRun(vibeStream, 'batch 1', '0', 'example-model')
+    expect(trace.outcome).toBe('success')
+    expect(trace.turns).toBe('1')
+    expect(trace.duration).toBe('n/a')
+    expect(trace.cost).toBe('n/a')
+    expect(trace.result).toBeNull()
+    expect(trace.lines).toContain('[model] example-model (requested)')
+    expect(traceRun(vibeStream, 'batch 1', '124').outcome).toBe('error (exit 124)')
+  })
+
   it('marks an error result', () => {
     const trace = traceRun(
       [{ type: 'result', subtype: 'error_max_turns', is_error: true }],

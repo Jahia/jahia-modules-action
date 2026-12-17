@@ -60,6 +60,10 @@ CALL = ' '.join(['/pr-review', 'ci', shlex.quote(pr_url)] + [
     )])
 if os.environ.get('REVIEW_ROUND'):
     CALL += f" --round {shlex.quote(os.environ['REVIEW_ROUND'])}"
+# The harness that ai-agent-setup installed in the job; a job that predates the switch sets none.
+harness = os.environ.get('AGENT_HARNESS') or 'claude-code'
+# The tools of Claude Code that Vibe lacks: tool-policy.sh leaves their rules out, so the surface does too.
+VIBE_LACKS = {'ReportFindings', 'NotebookEdit', 'MultiEdit'}
 
 
 def split_tools(value):
@@ -144,6 +148,9 @@ disallowed_tools = ','.join(filter(None, [
     *git_denied,
 ]))
 denied_plain, denied_shell = split_tools(disallowed_tools)
+if harness == 'vibe':
+    allowed_plain = [tool for tool in allowed_plain if tool not in VIBE_LACKS]
+    denied_plain = [tool for tool in denied_plain if tool not in VIBE_LACKS]
 denied_shell = [command.replace(BACKSLASH, '\\') for command in denied_shell]
 write_rule_words = list(dict.fromkeys(GIT_WRITE_RULE.findall(disallowed_tools)))
 for prefix in DEAD_RULE.findall(allowed_tools):
@@ -240,9 +247,37 @@ else:
         '  `diff.patch` and `pr.json` instead.',
     ]
 
+prompt = CALL
+if harness == 'vibe':
+    # Temporary: remove or refactor once cortex supports several harnesses (multi-harness support in cortex).
+    # Vibe reads the prompt of a headless run as plain text, not as a slash command, and the
+    # subagents and tool names of the skill are those of Claude Code.
+    prompt = '\n'.join([
+        'Use the Cortex skill `pr-review`: load it with the `skill` tool, then run its `ci` mode, which',
+        'its `references/ci.md` states, with the arguments of this call:',
+        '',
+        CALL,
+    ])
+    surface += [
+        '',
+        '# This run uses Mistral Vibe',
+        '',
+        'The rules above are written in the syntax of Claude Code, and the run translates them for Vibe.',
+        'Where the skill or this section names a tool of Claude Code, use the tool of Vibe:',
+        '',
+        '- Read is `read_file`, Grep and Glob are `grep`, Write is `write_file`, Skill is `skill`,',
+        '  TodoWrite is `todo`, and a shell command runs with `bash`.',
+        '- No subagent of Cortex exists here: `review-brief-writer`, `review-inspector`, `review-refuter`',
+        '  and `review-rereviewer` are agents of Claude Code, and the `task` tool of Vibe starts only its',
+        '  `explore` agent. Run each lens and each refutation yourself, in this session, one after the',
+        '  other, with the inputs that the skill gives the subagent, and write the output that it asks of',
+        '  the subagent. Where a step names the model of a subagent, name the model of this session.',
+        '- No `ReportFindings` tool exists here: the findings go to the files that the steps name.',
+    ]
+
 os.makedirs(log_dir, exist_ok=True)
 with open(os.path.join(log_dir, 'review.prompt.md'), 'w', encoding='utf-8') as fh:
-    fh.write(CALL + '\n')
+    fh.write(prompt + '\n')
 with open(os.path.join(log_dir, 'review.system.md'), 'w', encoding='utf-8') as fh:
     fh.write('\n'.join(surface) + '\n')
 with open(os.path.join(log_dir, 'allowed-tools.txt'), 'w', encoding='utf-8') as fh:

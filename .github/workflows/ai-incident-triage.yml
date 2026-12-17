@@ -39,11 +39,11 @@ on:
         type: number
         required: false
         default: 60
-      model:
-        description: "Model the agent runs on (an `opus`/`sonnet`/`haiku` alias the LiteLLM gateway maps, or a model name it serves verbatim). Empty leaves the installed CLI's own default, which moves with claude_code_version."
+      complexity:
+        description: "The tier of the work this job runs: simple, medium or complex. The tier names the table of the AI_AGENT_MODELS organization variable and becomes the model the agent runs on."
         type: string
         required: false
-        default: "sonnet"
+        default: "medium"
       cortex_ref:
         description: "Git ref of the cortex harness to use"
         type: string
@@ -69,7 +69,7 @@ jobs:
       post_comments: ${{ inputs.post_comments }}
       instance_type: ${{ inputs.instance_type }}
       timeout_job: ${{ fromJSON(inputs.timeout_job) }}
-      model: ${{ inputs.model }}
+      complexity: ${{ inputs.complexity }}
       cortex_ref: ${{ inputs.cortex_ref }}
       claude_code_version: ${{ inputs.claude_code_version }}
       tunnel_hosts: ${{ inputs.tunnel_hosts }}

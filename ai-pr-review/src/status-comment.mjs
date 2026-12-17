@@ -35,6 +35,7 @@ let offset = 0
 let remainder = ''
 let tools = 0
 let denied = 0
+const settled = new Set()
 const rateLimits = newTally()
 let last = ''
 
@@ -78,6 +79,17 @@ function note(event) {
     }
   } else if (event?.type === 'system' && event.subtype === 'permission_denied') {
     denied += 1
+  } else if (event?.type === 'effect' && event.id && !['pending', 'running'].includes(event.state?.status)) {
+    // Vibe: one tool call per effect, counted once it settles, since Vibe repeats an entry at each update.
+    if (settled.has(event.id)) return
+    settled.add(event.id)
+    tools += 1
+    const error = event.state?.error
+    if (event.state?.status === 'failed' && (error?.code === 'tool_denied' || /denied/i.test(String(error?.message ?? '')))) denied += 1
+    last = compact(`${event.detail?.toolName ?? event.title ?? 'tool'} · ${describeTool(event.detail?.input)}`)
+  } else if (event?.type === 'message' && event.role === 'assistant') {
+    const text = (event.content ?? []).filter((block) => block?.type === 'text').map((block) => block.text).join(' ')
+    if (text.trim()) last = compact(text)
   }
 }
 
