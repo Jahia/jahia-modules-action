@@ -280,7 +280,7 @@ action only states the floor.
 
 The permission surface is one list for all profiles, because the profile is only known once
 the session runs. The runner is ephemeral, so local operations (file writes, read-only plain
-git) are allowed generously; the `disallowed_tools` default is the floor no
+git) are allowed generously; the `claude_code_disallowed_tools` default is the floor no
 profile may cross — merge/ready/review, the raw `gh` issue writes (`gh issue create` and
 `gh issue close` included),
 arbitrary forge writes (`gh api`, releases, workflows, secrets), force/mirror/delete pushes,
