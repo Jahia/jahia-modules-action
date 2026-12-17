@@ -184,11 +184,13 @@ jobs:
       # CLI.
       # The request chain has no inputs of its own: every caller dispatches it with secrets
       # only, so the fallbacks read the organization variables directly.
+      # The triage session is Claude Code whatever AI_AGENT_HARNESS says: cortex launches no
+      # other harness. The variable steers the session the triage dispatches.
       - name: Set up the agent harness and the cortex harness
         id: setup
         uses: jahia/jahia-modules-action/ai-agent-setup@feat/ai-harness-selection
         with:
-          harness: ${{ vars.AI_AGENT_HARNESS || 'claude-code' }}
+          harness: claude-code
           claude_code_version: stable
           reuse_installed_claude_code: "true"
           skip_smoke_tests: "true"
