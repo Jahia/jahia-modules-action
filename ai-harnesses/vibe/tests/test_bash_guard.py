@@ -91,6 +91,24 @@ class IssueAgentDefaults(unittest.TestCase):
         ):
             self.assertIsNotNone(self.refused(command), command)
 
+    def test_the_session_runs_a_local_jahia_and_cypress(self):
+        for prefix in ("cortex-lab", "tools/cortex-lab/bin/cortex-lab", "jahia-provisioning",
+                       "tools/jahia-provisioning/bin/jahia-provisioning", "docker", "node", "npx", "yarn"):
+            self.assertIn(prefix, self.rules["prefixes"], prefix)
+        for command in (
+            "tools/cortex-lab/bin/cortex-lab list",
+            "cortex-lab up --name repro --conf jahia --profile search",
+            "tools/jahia-provisioning/bin/jahia-provisioning apply labs/jahia/provisioning/x.yml --lab repro",
+            "docker ps",
+            "yarn --cwd tests install && npx cypress run --spec cypress/e2e/repro.cy.ts",
+            "node --version",
+        ):
+            self.assertIsNone(self.refused(command), command)
+
+    def test_the_deny_rules_hold_past_a_lab_command(self):
+        for command in ("docker ps && gh api repos/x", "npx cypress run; git push --force"):
+            self.assertIsNotNone(self.refused(command), command)
+
     def test_a_widened_prefix_is_narrowed_back(self):
         self.assertIsNotNone(self.refused("git -C sources/foo@bar log"))
         self.assertIsNotNone(self.refused("git branch --show-current --foo"))
