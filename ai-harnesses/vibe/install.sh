@@ -6,8 +6,16 @@ set -eo pipefail
 # The model names land inside quoted TOML strings: refuse anything that could not be a model name
 # before it can break the file. Spaces around the commas are dropped.
 # VIBE_ALLOWED_MODELS comes from ai-agent-setup's Resolve step: the unique models of the tier
-# table; AGENT_MODEL is the tier of this job, when the caller named one.
+# table, as the JSON list Vibe reads from that variable too; AGENT_MODEL is the tier of this job,
+# when the caller named one. A comma-separated list is still read.
 VIBE_MODELS="${VIBE_ALLOWED_MODELS:-}"
+case "$VIBE_MODELS" in
+  \[*)
+    if ! VIBE_MODELS=$(python3 -c 'import json, sys; print(",".join(json.loads(sys.argv[1])))' "$VIBE_MODELS" 2>/dev/null); then
+      echo "::error::VIBE_ALLOWED_MODELS is no JSON list of model names: $VIBE_ALLOWED_MODELS"
+      exit 1
+    fi ;;
+esac
 MODELS_COMPACT=${VIBE_MODELS// /}
 case "$MODELS_COMPACT" in
   "")

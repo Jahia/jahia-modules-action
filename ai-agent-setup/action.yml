@@ -145,7 +145,8 @@ runs:
         print(f"ALIAS_SONNET_MODEL={tiers['standard']}")
         print(f"ALIAS_OPUS_MODEL={tiers['complex']}")
         # Vibe declares its allowed models in one list; the tier of the run picks the active one.
-        print('VIBE_ALLOWED_MODELS=' + ','.join(dict.fromkeys(tiers.values())))
+        # Vibe reads VIBE_ALLOWED_MODELS itself as its allowed_models setting, a JSON list.
+        print('VIBE_ALLOWED_MODELS=' + json.dumps(list(dict.fromkeys(tiers.values())), separators=(',', ':')))
         EOF
         ) || exit 1
         if [ -n "$RESOLVED" ]; then

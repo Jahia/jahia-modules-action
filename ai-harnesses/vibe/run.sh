@@ -24,17 +24,44 @@ if [ -n "${INPUT_VIBE_TOOL_PERMISSIONS:-}" ]; then
   fi
   printf '\n%s\n' "$INPUT_VIBE_TOOL_PERMISSIONS" >> "$RUN_HOME/config.toml"
 elif [ -n "${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_CLAUDE_CODE_DISALLOWED_TOOLS:-}" ]; then
-  # The translator prints nothing on stdout and its reason on stderr when it refuses a rule.
-  if ! TOOL_POLICY=$(bash "$(dirname "${BASH_SOURCE[0]}")/tool-policy.sh" 2>&1); then
-    printf '%s\n' "$TOOL_POLICY" >&2
-    job_log "::error title=Unsupported tool rule::$TOOL_POLICY"
+  HARNESS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  # The translator writes the TOML on stdout, the Bash rules to the hook's file, and on stderr
+  # the reason of a refusal or the rules it leaves out.
+  export VIBE_BASH_RULES_FILE="$RUN_HOME/bash-rules.json"
+  if ! TOOL_POLICY=$(bash "$HARNESS_DIR/tool-policy.sh" 2> "$RUN_HOME/tool-policy.log"); then
+    REASON=$(cat "$RUN_HOME/tool-policy.log")
+    printf '%s\n' "$REASON" >&2
+    job_log "::error title=Unsupported tool rule::$REASON"
     exit 1
   fi
+  while IFS= read -r NOTE; do
+    [ -z "$NOTE" ] || job_log "::notice title=Tool rule left out::$NOTE"
+  done < "$RUN_HOME/tool-policy.log"
   [ -z "$TOOL_POLICY" ] || printf '\n%s\n' "$TOOL_POLICY" >> "$RUN_HOME/config.toml"
+  # Vibe matches a Bash rule as a command prefix: the pre_tool hook matches it as Claude Code
+  # does, and strict turns a failure of the hook into a refusal of the call.
+  if [ -f "$VIBE_BASH_RULES_FILE" ]; then
+    case "$HARNESS_DIR$RUN_HOME" in
+      *\'*|*\"*|*\\*)
+        job_log "::error::the harness path '$HARNESS_DIR' or '$RUN_HOME' holds a quote or a backslash, which hooks.toml cannot hold"
+        exit 1 ;;
+    esac
+    {
+      echo '[[hooks]]'
+      echo 'name = "claude-code-bash-rules"'
+      echo 'type = "pre_tool"'
+      echo 'match = "re:bash|process_start"'
+      echo 'strict = true'
+      echo 'timeout = 30.0'
+      echo "command = \"python3 -I '$HARNESS_DIR/bash-guard.py' '$VIBE_BASH_RULES_FILE'\""
+    } > "$RUN_HOME/hooks.toml"
+  fi
 fi
 export VIBE_HOME="$RUN_HOME"
 
-ARGS=(--prompt-file "$PROMPT_FILE" --output streaming --output-dir "$LOG_DIR" --trust)
+# --add-dir: log_dir lives outside the working directory, and a headless run refuses a path
+# outside its working directories, where the context of a duty and its result files land.
+ARGS=(--prompt-file "$PROMPT_FILE" --output streaming --output-dir "$LOG_DIR" --trust --add-dir "$LOG_DIR")
 # ai-agent-run stops the session at BUDGET_MINUTES; --time-limit asks Vibe to close it itself a
 # minute earlier, so the end is orderly whenever Vibe honours it.
 if [ -n "${BUDGET_MINUTES:-}" ]; then

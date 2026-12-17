@@ -45,7 +45,7 @@ the harness has no use for is left out, where the table allows it.
 | `smoke.sh` | no | `ai-agent-setup`, last, unless `skip_smoke_tests` | the cortex checkout | Fail on a broken setup before any duty starts |
 | `run.sh` | yes | `ai-agent-run` | the cortex checkout | Run one headless session |
 | `after-run.sh` | no | `ai-agent-run`, once the session ends | the cortex checkout | Check the finished session; warnings only, its exit status is ignored |
-| `progress.jq` | no | `ai-agent-run`, as `jq -R -f` over the stream | — | One job-log line per stream event; never print a tool result |
+| `progress.jq` | no | `ai-agent-run` and `ai-issue-agent/run`, as `jq -Rr --unbuffered -f` over the stream | — | One job-log line per stream event; never print a tool result |
 
 ### What a phase reads
 
@@ -58,7 +58,8 @@ An install phase also reads the model policy that the "Resolve the models" step 
 `ai-agent-setup` exported to the job environment: `AGENT_MODEL` (the model of the job's
 complexity tier), the `ALIAS_HAIKU_MODEL`/`ALIAS_SONNET_MODEL`/`ALIAS_OPUS_MODEL` trio
 (Claude Code's three aliases, one per tier) and `VIBE_ALLOWED_MODELS` (the unique models of
-the tier table). No phase names a model of its own; the policy reaches it resolved.
+the tier table, as a JSON list, the form Vibe itself reads from that variable as its
+`allowed_models` setting). No phase names a model of its own; the policy reaches it resolved.
 
 `run.sh` and `after-run.sh` also get:
 
@@ -116,9 +117,13 @@ edits tool lists. The file is therefore a **template**, exported as `VIBE_HOME_T
 run to its copy: the `vibe_tool_permissions` fragment when given, else what
 [`tool-policy.sh`](vibe/tool-policy.sh) makes of the Claude Code rules `claude_code_allowed_tools`
 and `claude_code_disallowed_tools` (a helper the phase calls, not a phase; the
-[README of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) holds the table). It
-then passes `--time-limit` one minute below the budget, so Vibe closes the session itself before
-the action stops it.
+[README of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) holds the table). Vibe
+holds a `Bash` rule only as a command prefix, so with the translation `run.sh` also writes the
+`hooks.toml` of the copy: a strict `pre_tool` hook, [`bash-guard.py`](vibe/bash-guard.py), that
+matches each shell command against the `Bash` rules as Claude Code does. Its tests run with
+`python3 -m unittest discover -s ai-harnesses/vibe/tests`. `run.sh` passes `--add-dir "$LOG_DIR"`,
+because Vibe refuses a path outside its working directories, and `--time-limit` one minute below
+the budget, so Vibe closes the session itself before the action stops it.
 
 Claude Code loads the `.claude/skills/` of the cortex checkout by itself; Vibe reads skills from
 the `skill_paths` of its `config.toml` and from no project directory of that layout. `prepare.sh`

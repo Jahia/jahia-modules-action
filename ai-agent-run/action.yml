@@ -46,7 +46,7 @@ inputs:
     default: 'false'
   # Vibe
   vibe_tool_permissions:
-    description: 'The tool policy of a Vibe run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist and denylist keys. When set, it replaces the translation of the Claude Code tool rules, and a notice says so: use it for a rule that translation cannot hold. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
+    description: 'The tool policy of a Vibe run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist, allowlist_extra and denylist keys. A [tools.bash] entry is a command prefix matched up to a word ("ls", never "ls *"). When set, it replaces the translation of the Claude Code tool rules and its pre_tool hook, and a notice says so: use it for a rule that translation cannot hold. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
     required: false
     default: ''
 
