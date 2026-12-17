@@ -302,6 +302,9 @@ example, `docker run` can start an image that holds `gh`, and `node -e` can call
 API. The deny list matches the text of a command, so it refuses `gh api …`, but not
 `node -e "…"` that calls the same API. For these four commands, the deny list stops only the
 direct spellings. The real limit is the reach of the token, as for the issue writes below.
+The token belongs to the agent account, whose GitHub rights are narrower than those of a team
+member, and the runner holds no resource that could cause harm. The deny list stays as a guard on
+the most harmful forge writes, not as a sandbox.
 
 Each rule of the allow and deny lists that names a cortex command also has a twin on the old path
 of the tool. For example, `gh-wrapper pr merge` has the twin
