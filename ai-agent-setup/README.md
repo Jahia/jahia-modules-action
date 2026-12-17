@@ -47,13 +47,13 @@ Provisions a self-hosted runner to run [Claude Code](https://code.claude.com) he
    tool reads its own path and finds its `lib/` folder from it. The folder holds no `python3`, so a
    later step of the job keeps the `python3` of the runner.
 
-   The step fails in two cases:
+   A `deny` or `ask` rule of `.claude/settings.json` can name a tool by its path
+   `tools/<tool>/bin/<tool>` alone, as in a cortex older than v0.9.0. The agent runs the tool by its
+   command name, which that rule does not match. The step therefore adds a rule of the same kind on
+   the command name to `.claude/settings.local.json`, and Claude Code combines the rules of both
+   files.
 
-   - The checkout is a uv workspace, and mise names no venv with a `bin/` folder.
-   - A `deny` or `ask` rule of the cortex settings names a tool by its path
-     `tools/<tool>/bin/<tool>` alone, as in a cortex older than v0.9.0. The agent runs the tool by
-     its command name, which that rule does not match.
-
+   The step fails when the checkout is a uv workspace and mise names no venv with a `bin/` folder.
    A folder under `tools/` with no command gets a warning that names it.
 7. Prepares the `cortex-secret-mask` mod of the cortex checkout: exports its path as
    `CORTEX_MASK_MOD_DIR`, adds the folder of `gitleaks` to the `PATH`, and runs the tests of

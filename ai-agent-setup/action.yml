@@ -276,22 +276,30 @@ runs:
           exit 1
         fi
         # The agent runs a tool by its command name, which a rule on tools/<tool>/bin/<tool> does not match.
-        OLD_RULES=$(python3 - <<'EOF'
+        python3 - <<'EOF'
         import json, os, re
-        settings = {}
-        if os.path.exists('.claude/settings.json'):
-            with open('.claude/settings.json', encoding='utf-8') as fh:
-                settings = json.load(fh)
-        permissions = settings.get('permissions', {})
-        rules = permissions.get('deny', []) + permissions.get('ask', [])
-        old = [rule for rule in rules if re.sub(r'^Bash\(tools/[^/]+/bin/', 'Bash(', rule) not in rules]
-        print(', '.join(old))
+        def read(path):
+            if not os.path.exists(path):
+                return {}
+            with open(path, encoding='utf-8') as fh:
+                return json.load(fh)
+        shared = read('.claude/settings.json').get('permissions', {})
+        local = read('.claude/settings.local.json')
+        added = 0
+        for kind in ('deny', 'ask'):
+            rules = shared.get(kind, [])
+            have = rules + local.get('permissions', {}).get(kind, [])
+            for rule in rules:
+                twin = re.sub(r'^Bash\(tools/[^/]+/bin/', 'Bash(', rule)
+                if twin not in have:
+                    local.setdefault('permissions', {}).setdefault(kind, []).append(twin)
+                    have.append(twin)
+                    added += 1
+        if added:
+            with open('.claude/settings.local.json', 'w', encoding='utf-8') as fh:
+                json.dump(local, fh, indent=2)
+            print(f'Added {added} rules on the command name of a cortex tool to .claude/settings.local.json')
         EOF
-        )
-        if [ -n "$OLD_RULES" ]; then
-          echo "::error title=Cortex rules on an old tool path::$OLD_RULES: the cortex settings name these tools by their old path alone, and the agent runs each tool by its command name"
-          exit 1
-        fi
         MISSING=""
         for TOOL in tools/*/; do
           NAME=$(basename "$TOOL")

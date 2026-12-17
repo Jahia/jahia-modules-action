@@ -94,27 +94,45 @@ class LinkStepTest(unittest.TestCase):
             'jahia-pr': f"{os.path.join(self.cortex, 'tools', 'jahia-pr', 'bin', 'jahia-pr')}|a|b c|",
         })
 
-    def write_rules(self, rules):
+    def write_settings(self, name, settings):
         os.makedirs(os.path.join(self.cortex, '.claude'), exist_ok=True)
-        with open(os.path.join(self.cortex, '.claude', 'settings.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'permissions': rules}, fh)
+        with open(os.path.join(self.cortex, '.claude', name), 'w', encoding='utf-8') as fh:
+            json.dump(settings, fh)
 
-    def test_a_cortex_rule_on_the_old_path_alone_fails_the_step(self):
+    def local_settings(self):
+        path = os.path.join(self.cortex, '.claude', 'settings.local.json')
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding='utf-8') as fh:
+            return json.load(fh)
+
+    def test_a_cortex_rule_on_the_old_path_alone_gets_its_twin_in_the_local_settings(self):
         old = 'Bash(tools/gh-wrapper/bin/gh-wrapper issue close:*)'
         for kind in ('deny', 'ask'):
             with self.subTest(kind=kind):
-                self.write_rules({kind: [old, 'Read(tools/gh-wrapper/bin/gh-wrapper)']})
+                self.write_settings('settings.json', {'permissions': {kind: [old, 'Read(tools/a/bin/a)']}})
+                self.write_settings('settings.local.json', {'env': {'KEY': 'value'}})
                 result, _ = self.run_step(self.venv)
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn(f'::error title=Cortex rules on an old tool path::{old}', result.stdout)
-                self.assertNotIn('Read(', result.stdout)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(self.local_settings(), {
+                    'env': {'KEY': 'value'}, 'permissions': {kind: ['Bash(gh-wrapper issue close:*)']}})
+                self.assertIn('Added 1 rules on the command name', result.stdout)
 
-    def test_a_cortex_rule_on_the_old_path_and_on_the_command_name_passes(self):
-        self.write_rules({'deny': ['Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*)'],
-                          'ask': ['Bash(gh-wrapper pr merge:*)', 'Bash(gh-wrapper issue close:*)']})
+    def test_a_twin_of_another_kind_does_not_stand_for_the_rule(self):
+        self.write_settings('settings.json', {'permissions': {
+            'deny': ['Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*)'], 'ask': ['Bash(gh-wrapper pr merge:*)']}})
         result, _ = self.run_step(self.venv)
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn('::error', result.stdout)
+        self.assertEqual(self.local_settings(), {'permissions': {'deny': ['Bash(gh-wrapper pr merge:*)']}})
+
+    def test_a_cortex_rule_with_its_twin_writes_no_local_settings(self):
+        self.write_settings('settings.json', {'permissions': {
+            'deny': ['Bash(tools/gh-wrapper/bin/gh-wrapper pr merge:*)', 'Bash(gh-wrapper pr merge:*)'],
+            'ask': ['Bash(gh-wrapper issue close:*)']}})
+        result, _ = self.run_step(self.venv)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIsNone(self.local_settings())
+        self.assertNotIn('Added', result.stdout)
 
     def test_a_uv_workspace_with_no_venv_fails_the_step(self):
         with open(os.path.join(self.cortex, 'pyproject.toml'), 'w', encoding='utf-8') as fh:
