@@ -18,7 +18,7 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup). The agent starts there, so cortex''s skills and instructions auto-load on a harness that reads them.'
     required: true
   log_dir:
-    description: 'Directory for the run logs: the prompt (agent.prompt.md), the stream (agent.stream.jsonl), the stderr log (agent.stderr.log) and the files the harness adds. Created if missing — upload it as an artifact. Claude Code gets it as --add-dir, so a write rule of claude_code_allowed_tools can point the agent''s result files at it.'
+    description: 'Directory for the run logs: the prompt (agent.prompt.md), the stream (agent.stream.jsonl), the stderr log (agent.stderr.log) and the files the harness adds. Created if missing — upload it as an artifact. Claude Code gets it as --add-dir, so an Edit rule of claude_code_allowed_tools can point the agent''s result files at it.'
     required: true
   job_timeout_minutes:
     description: 'The timeout-minutes of the job running this action. When set, the agent is stopped a few minutes BEFORE it, by this action, so the stream and the logs survive and the caller''s artifact upload still runs — letting the job timeout hit instead cancels the job mid-step and loses all of that. Pass the job timeout unchanged: the reserve is subtracted here, because GitHub Actions expressions have no arithmetic operators. Empty runs the agent with no budget of its own.'
@@ -30,7 +30,7 @@ inputs:
     default: 'true'
   # Claude Code
   claude_code_allowed_tools:
-    description: 'Claude Code --allowedTools value: the tool rules of the run, in the rule syntax of Claude Code. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Write(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. A Vibe run translates these rules into its own tool policy (see the README of ai-agent-run); a rule the translation cannot hold fails the step with an error naming it.'
+    description: 'Claude Code --allowedTools value: the tool rules of the run, in the rule syntax of Claude Code. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Edit(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. An Edit rule also covers the Write tool, and a Write rule with a path matches no call. A Vibe run translates these rules into its own tool policy (see the README of ai-agent-run); a rule the translation cannot hold fails the step with an error naming it.'
     required: true
   claude_code_disallowed_tools:
     description: 'Claude Code --disallowedTools value: the deny rules of the run, in the rule syntax of Claude Code. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag. A Vibe run translates these rules the same way.'

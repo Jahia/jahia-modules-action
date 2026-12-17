@@ -83,7 +83,7 @@ jobs:
           # runner.temp is absolute, so the single leading / renders the // of an absolute
           # path rule; a second slash here renders /// and the rule never matches. On vibe,
           # run.sh translates this rule into the tool policy of the run's VIBE_HOME.
-          claude_code_allowed_tools: "Write(/${{ runner.temp }}/agent-run-test/**)"
+          claude_code_allowed_tools: "Edit(/${{ runner.temp }}/agent-run-test/**)"
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/agent-run-test
           job_timeout_minutes: 20

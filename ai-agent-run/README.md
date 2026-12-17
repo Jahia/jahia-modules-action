@@ -166,7 +166,7 @@ jobs:
         with:
           prompt_file: .github/prompts/my-duty.md
           # runner.temp is absolute: the single leading / renders the // of an absolute rule.
-          claude_code_allowed_tools: 'Skill,Read,Grep,Write(/${{ runner.temp }}/my-duty-logs/**)'
+          claude_code_allowed_tools: 'Skill,Read,Grep,Edit(/${{ runner.temp }}/my-duty-logs/**)'
           model: sonnet
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           log_dir: ${{ runner.temp }}/my-duty-logs

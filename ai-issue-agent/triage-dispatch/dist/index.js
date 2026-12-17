@@ -30511,7 +30511,7 @@ const run = async () => {
             core.info(line);
         });
         const result = await (0, runDecide_1.runDecide)({
-            command: (0, node_path_1.join)(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
+            command: 'jahia-ai-triage',
             args: [
                 'decide',
                 '--refusals',
@@ -30767,10 +30767,13 @@ const runDecide = (options) => new Promise((resolve) => {
         clearTimeout(timer);
         resolve(result);
     };
+    const env = options.env ?? process.env;
+    // From Jahia/cortex#2733 on, the tool reads its harness from CORTEX_HARNESS, and reads '' as unset.
+    const harness = env.CORTEX_HARNESS ?? '';
     // detached: the child leads its own process group, so the kill below reaches what it started.
     const child = (0, node_child_process_1.spawn)(options.command, options.args, {
         cwd: options.cwd,
-        env: options.env ?? process.env,
+        env: { ...env, CORTEX_HARNESS: harness === '' ? 'claude-code' : harness },
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
     });

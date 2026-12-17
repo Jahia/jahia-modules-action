@@ -211,8 +211,10 @@ The `triage` job runs on the warm `ai-triage` runner, with the two model round t
 `triage-dispatch` action then:
 
 1. reads the thread and the mention from the event of the workflow, and writes the context file;
-2. runs `tools/jahia-ai-triage/bin/jahia-ai-triage decide` of the cortex checkout, under the hard
-   budget of the tool and a wall clock of 30 seconds more;
+2. runs `jahia-ai-triage decide` in the cortex checkout, under the hard
+   budget of the tool and a wall clock of 30 seconds more. From
+   [Jahia/cortex#2733](https://github.com/Jahia/cortex/pull/2733) on, the tool reads its harness
+   from `CORTEX_HARNESS`, so the action sets `CORTEX_HARNESS=claude-code` when the job names none;
 3. turns the decision into the payload and the prompt of
    [a dispatched session](#dispatched-sessions): the persona as a hint, the brief, and the
    request verbatim;
@@ -287,6 +289,12 @@ arbitrary forge writes (`gh api`, releases, workflows, secrets), force/mirror/de
 `git remote`, and `EnterWorktree`, which would mint a worktree outside `cortex-sources`. Which
 profile *uses* the write verbs is governed by the skill: only the Software Developer ships
 code.
+
+Each rule of the allow and deny lists that names a cortex command also has a twin on the old path
+of the tool. For example, `gh-wrapper pr merge` has the twin
+`tools/gh-wrapper/bin/gh-wrapper pr merge`.
+The old path is the layout of a cortex older than `v0.9.0`, and of the `jahia-*` tools until they
+move to the uv workspace. [`ai-agent-setup`](../ai-agent-setup) puts each command on the `PATH`.
 
 A person may ask the agent for a new issue, or for a place on a board. The agent runs `gh-wrapper issue create`, which keeps the duplicate check, then `gh-wrapper project item-add` and `project item-edit`. It never answers such a request with a draft for a person to paste.
 

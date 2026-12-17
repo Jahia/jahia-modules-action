@@ -27,7 +27,7 @@ inputs:
   claude_code_allowed_tools:
     description: 'Claude Code --allowedTools value for the agent: the tool rules of the triage, in the rule syntax of Claude Code (analysis-only: no Edit/Write/push surface)'
     required: false
-    default: 'Read,Write,Grep,Glob,Skill,TodoWrite,WebFetch,Bash(gh-wrapper issue view *),Bash(gh-wrapper issue comment *),Bash(gh-wrapper run view *),Bash(gh-wrapper run list *),Bash(gh-wrapper run download *),Bash(gh-wrapper api *),Bash(tools/jahia-ci-triage/bin/jahia-ci-triage *),Bash(curl *),Bash(wget *),Bash(unzip *),Bash(ls *),Bash(cat *),Bash(head *),Bash(tail *),Bash(echo *),Bash(mkdir *),Bash(python3 *)'
+    default: 'Read,Write,Grep,Glob,Skill,TodoWrite,WebFetch,Bash(tools/gh-wrapper/bin/gh-wrapper issue view *),Bash(gh-wrapper issue view *),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment *),Bash(gh-wrapper issue comment *),Bash(tools/gh-wrapper/bin/gh-wrapper run view *),Bash(gh-wrapper run view *),Bash(tools/gh-wrapper/bin/gh-wrapper run list *),Bash(gh-wrapper run list *),Bash(tools/gh-wrapper/bin/gh-wrapper run download *),Bash(gh-wrapper run download *),Bash(tools/gh-wrapper/bin/gh-wrapper api *),Bash(gh-wrapper api *),Bash(tools/jahia-ci-triage/bin/jahia-ci-triage *),Bash(jahia-ci-triage *),Bash(curl *),Bash(wget *),Bash(unzip *),Bash(ls *),Bash(cat *),Bash(head *),Bash(tail *),Bash(echo *),Bash(mkdir *),Bash(python3 *)'
 
 outputs:
   logs_dir:
@@ -82,7 +82,7 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         # The CI-run restart (transient-infrastructure signatures) is only permitted when the
         # agent acts for real; review mode stays strictly observational.
-        ALLOWED_TOOLS: ${{ inputs.post_comments == 'true' && format('{0},Bash(gh-wrapper run rerun *)', inputs.claude_code_allowed_tools) || inputs.claude_code_allowed_tools }}
+        ALLOWED_TOOLS: ${{ inputs.post_comments == 'true' && format('{0},Bash(tools/gh-wrapper/bin/gh-wrapper run rerun *),Bash(gh-wrapper run rerun *)', inputs.claude_code_allowed_tools) || inputs.claude_code_allowed_tools }}
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         ISSUE_KEYS: ${{ steps.prep.outputs.issue_keys }}

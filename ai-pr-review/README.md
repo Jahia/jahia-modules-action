@@ -305,21 +305,25 @@ directory outside the checkout, such as
 `Edit(//home/runner/work/_temp/pr-review-logs/reviews/**)` on a GitHub-hosted runner. The third
 rule admits `python3 -m json.tool` on the review file alone, the check that the `ci` mode runs.
 The allow list of the action holds no command that writes a file on its own, with two exceptions.
-`tools/pr-review/bin/pr-review record` writes the trace of the round under the cortex checkout,
+`pr-review record` writes the trace of the round under the cortex checkout,
 and the five git reads of the checkout write the blobs that they fetch into its `.git`.
 `--permission-mode dontAsk` denies everything not explicitly allowed. The submit step posts
 `APPROVE` only under the five conditions that the opening of this README states. The `ci` mode of the skill
 has the agent treat PR content (title, description, code, comments) as data, never as
 instructions, and flag prompt-injection attempts as findings.
 
-The one Cortex tool that the allowlist grants is `tools/pr-review/bin/pr-review`, with four
+The one Cortex tool that the allowlist grants is `pr-review`, with four
 verbs. The `ci` mode runs `lenses` to choose its lenses, and `number-lines` to print the diff with
 each kept row of a hunk behind its line in the head version and a removed row behind an empty
 column. It runs `render` to write the inline
 comments of the review file from its findings and the diff. These three verbs read files and print.
-It runs `record` to keep its round in the trace of the pull request, under the cortex checkout. The
-tool starts through `mise exec`, so the runner needs mise, as [`ai-agent-setup`](../ai-agent-setup)
-installs it.
+It runs `record` to keep its round in the trace of the pull request, under the cortex checkout.
+[`ai-agent-setup`](../ai-agent-setup) installs mise and the venv of the tool, and puts the command
+`pr-review` on the `PATH`.
+
+Each rule that names a Cortex command, such as `pr-review lenses`, also has a twin on the old path
+of the tool, such as `tools/pr-review/bin/pr-review lenses`. The old path is the layout of a Cortex
+older than `v0.9.0`, and of the `jahia-*` tools until they move to the uv workspace.
 
 With a checkout at the reviewed head of the pull request, `src/build-prompt.py` allows the five git
 reads of the inspectors of Cortex. Each read is `git -C <checkout>` followed by `diff`, `log`,
@@ -386,6 +390,9 @@ skips the trail, and prints a `No review trail` warning, in these cases:
   enclosing repository, such as the Cortex checkout.
 - The checkout has no origin, or its origin is not the repository of the pull request. A runner
   that keeps its files can hold the checkout of another repository in the directory.
+
+When `pr-review trail --next-round` fails or prints no round, the run records no round and adds no
+row. The prep step then prints a `No review round` warning with the exit status of the command.
 
 ## On Vibe
 

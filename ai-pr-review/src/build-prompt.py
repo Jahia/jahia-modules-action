@@ -195,7 +195,7 @@ surface.append('- These shell commands:')
 surface += bullets(denied_shell)
 surface += [
     '',
-    'Three consequences of working from inside the cortex harness. On these three points THIS',
+    'Four consequences of working from inside the cortex harness. On these four points THIS',
     'section wins — it is what the CLI enforces:',
     '',
     f'- Every file you write goes under `{reviews_dir}`, the directory of the review file, or',
@@ -205,8 +205,10 @@ surface += [
     '  path, and the Edit tool itself is denied, so a fix of the review file writes the whole',
     '  file again.',
     '  `python3 -m json.tool` runs on the review file, in the one form that the list names.',
+    '- A cortex tool runs by its command name, such as `pr-review` or `gh-wrapper`, never by a',
+    '  path. The list also names its old path, `tools/<tool>/bin/<tool>`, which a cortex skill may name.',
     '- cortex routes every `gh` write through `gh-wrapper`. You make no',
-    '  write, and the list above carries the reads under both spellings, so either route',
+    '  write, and the list above carries the reads under both gh spellings, so either route',
     '  works. Use the one the list names; never retry a denied call through the other.',
     '- cortex denies `cd`, and it is not on the list above, so a directory is reached by',
     '  naming it: Read, Grep and Glob all take an absolute path.',

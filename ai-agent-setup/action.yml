@@ -228,6 +228,67 @@ runs:
           echo "The harness has no prepare phase"
         fi
 
+    # A cortex skill runs a tool by its command name, such as `gh-wrapper`. The README of
+    # ai-agent-setup states why this step writes the commands into a folder of their own.
+    - name: Put the commands of the cortex tools on the PATH
+      shell: bash
+      working-directory: ${{ github.workspace }}/${{ inputs.cortex_path }}
+      run: |
+        export PATH="$HOME/.local/bin:$PATH"
+        COMMANDS="$RUNNER_TEMP/cortex-commands"
+        mkdir -p "$COMMANDS"
+        VENV=$(mise exec -- printenv VIRTUAL_ENV) || VENV=""
+        if { [ -z "$VENV" ] || ! [ -d "$VENV/bin" ]; } && grep -q '^\[tool\.uv\.workspace\]' pyproject.toml 2>/dev/null; then
+          echo "::error title=No venv of the cortex tools::mise names no venv with a bin folder in $PWD (VIRTUAL_ENV=$VENV), and the tools of the uv workspace run from it"
+          exit 1
+        fi
+        # The agent runs a tool by its command name, which a rule on tools/<tool>/bin/<tool> does not match.
+        python3 - <<'EOF'
+        import json, os, re
+        def read(path):
+            if not os.path.exists(path):
+                return {}
+            with open(path, encoding='utf-8') as fh:
+                return json.load(fh)
+        shared = read('.claude/settings.json').get('permissions', {})
+        local = read('.claude/settings.local.json')
+        added = 0
+        for kind in ('deny', 'ask'):
+            rules = shared.get(kind, [])
+            have = rules + local.get('permissions', {}).get(kind, [])
+            for rule in rules:
+                twin = re.sub(r'^Bash\(tools/[^/]+/bin/', 'Bash(', rule)
+                if twin not in have:
+                    local.setdefault('permissions', {}).setdefault(kind, []).append(twin)
+                    have.append(twin)
+                    added += 1
+        if added:
+            with open('.claude/settings.local.json', 'w', encoding='utf-8') as fh:
+                json.dump(local, fh, indent=2)
+            print(f'Added {added} rules on the command name of a cortex tool to .claude/settings.local.json')
+        EOF
+        MISSING=""
+        for TOOL in tools/*/; do
+          NAME=$(basename "$TOOL")
+          # A project of the uv workspace, then the old layout tools/<tool>/bin/<tool>.
+          ENTRY="$VENV/bin/$NAME"
+          if [ -z "$VENV" ] || ! [ -f "$ENTRY" ] || ! [ -x "$ENTRY" ]; then
+            ENTRY="$PWD/tools/$NAME/bin/$NAME"
+          fi
+          if [ -f "$ENTRY" ] && [ -x "$ENTRY" ]; then
+            # exec keeps the path of the entry, from which a tool finds its lib/.
+            printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$ENTRY" > "$COMMANDS/$NAME"
+            chmod +x "$COMMANDS/$NAME"
+          else
+            MISSING="$MISSING $NAME"
+          fi
+        done
+        if [ -n "$MISSING" ]; then
+          echo "::warning title=Cortex tools with no command::No command runs$MISSING, so an agent that calls one gets command not found"
+        fi
+        echo "$COMMANDS" >> "$GITHUB_PATH"
+        echo "Wrote $(find "$COMMANDS" -mindepth 1 | wc -l) cortex commands into $COMMANDS"
+
     - name: Install the GitHub CLI if missing
       shell: bash
       run: |
