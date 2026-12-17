@@ -30078,7 +30078,6 @@ const renderSummary = (outputs, promptLength) => {
         'trigger',
         'runs_on',
         'timeout_minutes',
-        'model',
         'model_complexity',
         'issue_url',
         'session_index',
@@ -30289,6 +30288,115 @@ exports.dispatchWorkflow = dispatchWorkflow;
 
 /***/ }),
 
+/***/ 4929:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.followTranscript = exports.formatEvent = void 0;
+const node_fs_1 = __nccwpck_require__(3024);
+const node_path_1 = __nccwpck_require__(6760);
+// Prints the triage session to the job log as it runs. jahia-ai-triage writes the stream-json of
+// its Claude Code session to <directory>/transcript-<stamp>.jsonl and prints nothing until the
+// end, so this follows the newest transcript of the run. The lines match the progress.jq filter
+// of the claude-code harness: what the agent says, each tool it calls, and the result.
+const PREFIX = '[triage]';
+const POLL_MS = 1000;
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const formatEvent = (line) => {
+    let event;
+    try {
+        event = JSON.parse(line);
+    }
+    catch {
+        return [];
+    }
+    if (!isRecord(event))
+        return [];
+    if (event.type === 'assistant' && isRecord(event.message)) {
+        const content = Array.isArray(event.message.content) ? event.message.content : [];
+        return content.flatMap((part) => {
+            if (!isRecord(part))
+                return [];
+            if (part.type === 'tool_use') {
+                return [
+                    `${PREFIX} → ${String(part.name)} ${JSON.stringify(part.input ?? {}).slice(0, 160)}`,
+                ];
+            }
+            if (part.type === 'text' && typeof part.text === 'string') {
+                return part.text
+                    .split('\n')
+                    .filter((text) => text.length > 0)
+                    .map((text) => `${PREFIX} ${text.slice(0, 300)}`);
+            }
+            return [];
+        });
+    }
+    if (event.type === 'result') {
+        const minutes = Math.floor(((Number(event.duration_ms) || 0) / 60000) * 10) / 10;
+        const turns = typeof event.num_turns === 'number' ? String(event.num_turns) : '?';
+        const subtype = typeof event.subtype === 'string' ? event.subtype : 'result';
+        return [`${PREFIX} done: ${subtype}, ${turns} turns in ${String(minutes)}m`];
+    }
+    return [];
+};
+exports.formatEvent = formatEvent;
+// Follows the newest transcript modified since `sinceMs`, and writes each line formatEvent gives.
+// stop() reads what is left, so the end of the session reaches the log before the decision.
+const followTranscript = (directory, sinceMs, write) => {
+    let path = '';
+    let offset = 0;
+    let partial = '';
+    const newest = () => {
+        if (!(0, node_fs_1.existsSync)(directory))
+            return '';
+        const candidates = (0, node_fs_1.readdirSync)(directory)
+            .filter((name) => name.startsWith('transcript-') && name.endsWith('.jsonl'))
+            .map((name) => (0, node_path_1.join)(directory, name))
+            .map((file) => ({ file, mtime: (0, node_fs_1.statSync)(file).mtimeMs }))
+            .filter((entry) => entry.mtime >= sinceMs)
+            .sort((a, b) => b.mtime - a.mtime);
+        return candidates[0]?.file ?? '';
+    };
+    const read = () => {
+        try {
+            if (path === '')
+                path = newest();
+            if (path === '')
+                return;
+            const buffer = (0, node_fs_1.readFileSync)(path);
+            if (buffer.length <= offset)
+                return;
+            const text = partial + buffer.subarray(offset).toString('utf8');
+            offset = buffer.length;
+            const lines = text.split('\n');
+            partial = lines.pop() ?? '';
+            for (const line of lines)
+                for (const out of (0, exports.formatEvent)(line))
+                    write(out);
+        }
+        catch {
+            // A transcript that cannot be read leaves the log quiet; the decision does not depend on it.
+        }
+    };
+    const timer = setInterval(read, POLL_MS);
+    return {
+        stop: () => {
+            clearInterval(timer);
+            read();
+            if (partial !== '')
+                for (const out of (0, exports.formatEvent)(partial))
+                    write(out);
+            partial = '';
+        },
+    };
+};
+exports.followTranscript = followTranscript;
+
+
+/***/ }),
+
 /***/ 4519:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -30334,6 +30442,7 @@ const core = __importStar(__nccwpck_require__(7484));
 const github = __importStar(__nccwpck_require__(3228));
 const context_1 = __nccwpck_require__(5967);
 const dispatch_1 = __nccwpck_require__(2044);
+const followTranscript_1 = __nccwpck_require__(4929);
 const plan_1 = __nccwpck_require__(6233);
 const runDecide_1 = __nccwpck_require__(2697);
 // triage-dispatch entry point: the guard admitted a session, and this step decides how it runs and
@@ -30398,6 +30507,9 @@ const run = async () => {
         const contextPath = (0, node_path_1.join)(directory, 'context.json');
         (0, node_fs_1.writeFileSync)(contextPath, JSON.stringify((0, context_1.buildContext)(parsed, trigger)));
         const started = Date.now();
+        const follower = (0, followTranscript_1.followTranscript)(directory, started, (line) => {
+            core.info(line);
+        });
         const result = await (0, runDecide_1.runDecide)({
             command: (0, node_path_1.join)(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
             args: [
@@ -30417,6 +30529,7 @@ const run = async () => {
             // The tool holds the budget. This is the second line, a little above it.
             timeoutMs: (budgetSeconds + 30) * 1000,
         });
+        follower.stop();
         const triageSeconds = Math.round((Date.now() - started) / 1000);
         if (!result.ok)
             core.warning(`The triage gave no decision: ${result.reason}`);

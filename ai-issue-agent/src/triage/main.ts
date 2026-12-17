@@ -4,6 +4,7 @@ import * as core from '@actions/core'
 import * as github from '@actions/github'
 import { buildContext, readEvent } from './context'
 import { dispatchWorkflow } from './dispatch'
+import { followTranscript } from './followTranscript'
 import type { DispatchPlan, Trigger } from './plan'
 import { planDispatch } from './plan'
 import { runDecide } from './runDecide'
@@ -83,6 +84,9 @@ const run = async (): Promise<void> => {
     writeFileSync(contextPath, JSON.stringify(buildContext(parsed, trigger)))
 
     const started = Date.now()
+    const follower = followTranscript(directory, started, (line) => {
+      core.info(line)
+    })
     const result = await runDecide({
       command: join(cortexPath, 'tools', 'jahia-ai-triage', 'bin', 'jahia-ai-triage'),
       args: [
@@ -102,6 +106,7 @@ const run = async (): Promise<void> => {
       // The tool holds the budget. This is the second line, a little above it.
       timeoutMs: (budgetSeconds + 30) * 1000,
     })
+    follower.stop()
     const triageSeconds = Math.round((Date.now() - started) / 1000)
     if (!result.ok) core.warning(`The triage gave no decision: ${result.reason}`)
 
