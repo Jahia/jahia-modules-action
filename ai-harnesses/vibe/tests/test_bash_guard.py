@@ -22,10 +22,10 @@ guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
 
-def action_default(name):
-    """The default of an input of ai-issue-agent/run, read without a YAML library."""
+def action_default(name, action=ROOT / "ai-issue-agent" / "run" / "action.yml"):
+    """The default of an input of an action, ai-issue-agent/run by default, read without a YAML library."""
     current = None
-    for line in (ROOT / "ai-issue-agent" / "run" / "action.yml").read_text().splitlines():
+    for line in action.read_text().splitlines():
         if line.startswith("    default: '") and current == name:
             return line[len("    default: '") : -1].replace("''", "'")
         if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
@@ -98,6 +98,81 @@ class IssueAgentDefaults(unittest.TestCase):
 
     def test_a_command_outside_every_rule_is_left_to_vibe(self):
         self.assertIsNone(self.refused("pwd"))
+
+
+def translate(allowed, disallowed):
+    """The TOML policy, the notices and the hook rules that tool-policy.sh makes of two lists."""
+    rules_file = Path(tempfile.mkdtemp()) / "rules.json"
+    env = dict(os.environ, INPUT_CLAUDE_CODE_ALLOWED_TOOLS=allowed,
+               INPUT_CLAUDE_CODE_DISALLOWED_TOOLS=disallowed, VIBE_BASH_RULES_FILE=str(rules_file))
+    done = subprocess.run(["bash", str(POLICY)], env=env, capture_output=True, text=True, check=True)
+    rules = json.loads(rules_file.read_text(encoding="utf-8")) if rules_file.exists() else {}
+    return done.stdout, done.stderr, rules
+
+
+class EditPathRules(unittest.TestCase):
+    def test_an_edit_path_rule_also_rules_write_file(self):
+        """Claude Code applies a path rule of Edit to Write too."""
+        policy, _, _ = translate("Edit(//out/**)", "Edit(//src/**)")
+        self.assertIn('[tools.write_file]\npermission = "ask"\nallowlist = ["/out/**"]\ndenylist = ["/src/**"]', policy)
+        self.assertIn('[tools.edit]\npermission = "ask"\nallowlist = ["/out/**"]\ndenylist = ["/src/**"]', policy)
+
+    def test_a_bare_edit_rule_leaves_write_file_alone(self):
+        policy, _, _ = translate("Read", "Edit")
+        self.assertIn('disabled_tools = ["edit"]', policy)
+        self.assertNotIn("write_file", policy)
+
+
+class PrReviewDefaults(unittest.TestCase):
+    """The default lists of ai-pr-review, with the rules that its build-prompt.py adds for a run."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = Path(tempfile.mkdtemp())
+        cls.log_dir = root / "logs"
+        action = ROOT / "ai-pr-review" / "action.yml"
+        env = dict(os.environ, PR_URL="https://github.com/Jahia/example/pull/7", MARKER="<!-- m -->",
+                   CORTEX_PATH=str(root / "cortex"), AGENT_HARNESS="vibe",
+                   ALLOWED_TOOLS=action_default("claude_code_allowed_tools", action),
+                   DISALLOWED_TOOLS=action_default("claude_code_disallowed_tools", action))
+        subprocess.run([sys.executable, str(ROOT / "ai-pr-review" / "src" / "build-prompt.py"), str(cls.log_dir)],
+                       env=env, check=True, capture_output=True, text=True)
+        cls.log_dir = cls.log_dir.resolve()
+        cls.cortex = (root / "cortex").resolve()
+        cls.policy, cls.notices, cls.rules = translate(
+            (cls.log_dir / "allowed-tools.txt").read_text().strip(),
+            (cls.log_dir / "disallowed-tools.txt").read_text().strip())
+
+    def test_the_review_file_is_writable_and_the_cortex_checkout_is_not(self):
+        self.assertIn(
+            f'[tools.write_file]\npermission = "ask"\nallowlist = ["{self.log_dir}/reviews/**", '
+            f'"{self.log_dir}/collected/**"]\ndenylist = ["{self.cortex}/**"]', self.policy)
+
+    def test_the_tools_vibe_lacks_are_left_out_with_a_notice(self):
+        for tool in ("ReportFindings", "NotebookEdit", "MultiEdit"):
+            self.assertIn(f"Vibe has no {tool} tool", self.notices)
+
+    def test_the_review_reads_and_renders(self):
+        review = f"{self.log_dir}/reviews/pr-Jahia-example-7.review.json"
+        for command in (
+            "gh pr diff https://github.com/Jahia/example/pull/7 | head -200",
+            "gh-wrapper pr view 7 --repo Jahia/example",
+            f"tools/pr-review/bin/pr-review number-lines {self.log_dir}/context/diff.patch",
+            f"python3 -m json.tool {review}",
+            "git log --oneline -5",
+        ):
+            self.assertIsNone(guard.verdict(self.rules, command), command)
+
+    def test_the_review_reaches_no_forge_write(self):
+        for command in (
+            "gh pr review 7 --approve",
+            "gh-wrapper pr comment 7 --body x",
+            "gh api repos/Jahia/example/pulls/7/reviews",
+            "git push origin main",
+            "git -C sources/example push",
+            "git log --output=/tmp/x",
+        ):
+            self.assertIsNotNone(guard.verdict(self.rules, command), command)
 
 
 class Splitting(unittest.TestCase):

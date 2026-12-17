@@ -17,12 +17,12 @@ GIT_READS = ('diff', 'log', 'show', 'grep', 'blame')
 
 
 def run_script(log_dir, allowed_tools, disallowed_tools='', review_round='', cortex_path=None, checkout='',
-               reviewed_sha='', bin_dir=None, path=None):
+               reviewed_sha='', bin_dir=None, path=None, harness=''):
     if cortex_path is None:
         cortex_path = os.path.join(os.path.dirname(log_dir), 'cortex')
     env = dict(os.environ, PR_URL=PR_URL, MARKER='<!-- marker -->', CORTEX_PATH=cortex_path,
                ALLOWED_TOOLS=allowed_tools, DISALLOWED_TOOLS=disallowed_tools, REVIEW_ROUND=review_round,
-               CHECKOUT=checkout, REVIEWED_SHA=reviewed_sha)
+               CHECKOUT=checkout, REVIEWED_SHA=reviewed_sha, AGENT_HARNESS=harness)
     if path is not None:
         env['PATH'] = path
     if bin_dir:
@@ -411,6 +411,45 @@ class BuildPromptTest(unittest.TestCase):
         allowed = read_action_default('claude_code_allowed_tools').split(',')
         for verb in ('lenses', 'number-lines', 'render', 'record'):
             self.assertIn(f'Bash(tools/pr-review/bin/pr-review {verb}:*)', allowed)
+
+    def test_on_claude_code_the_prompt_is_the_call_of_the_skill_alone(self):
+        for harness in ('', 'claude-code'):
+            with self.subTest(harness=harness):
+                log_dir = os.path.join(self.root, f'logs-{harness or "unset"}')
+                _, surface = run_build_prompt(log_dir, 'Read,ReportFindings', harness=harness)
+                call = self.read_call(log_dir)
+                self.assertTrue(call.startswith('/pr-review ci '))
+                self.assertEqual(call.count('\n'), 1)
+                self.assertIn('ReportFindings', surface)
+                self.assertNotIn('Mistral Vibe', surface)
+
+    def test_on_vibe_the_prompt_asks_for_the_skill_in_words_and_keeps_the_call(self):
+        """Vibe reads a headless prompt as text, not as a slash command."""
+        log_dir = os.path.join(self.root, 'logs')
+        run_build_prompt(log_dir, 'Read', review_round='2', harness='vibe')
+        call = self.read_call(log_dir)
+        self.assertTrue(call.startswith('Use the Cortex skill `pr-review`: load it with the `skill` tool'))
+        self.assertIn(f"\n/pr-review ci {PR_URL} --context {log_dir}/context --out {log_dir}/reviews/{REVIEW_NAME}",
+                      call)
+        self.assertTrue(call.rstrip('\n').endswith(' --round 2'))
+
+    def test_on_vibe_the_surface_names_the_tools_of_vibe_and_no_subagent(self):
+        _, surface = run_build_prompt(os.path.join(self.root, 'logs'), 'Read,Grep,Task,ReportFindings',
+                                      'Edit,NotebookEdit,MultiEdit', harness='vibe')
+        self.assertIn('- Tools: Read, Grep, Task, Edit(/', surface)
+        self.assertNotIn('ReportFindings,', surface)
+        self.assertNotIn('NotebookEdit', surface)
+        self.assertIn('# This run uses Mistral Vibe', surface)
+        self.assertIn('Write is `write_file`', surface)
+        self.assertIn('Run each lens and each refutation yourself', surface)
+
+    def test_on_vibe_the_lists_of_the_run_stay_those_of_claude_code(self):
+        """run.sh of the vibe harness translates the same lists."""
+        claude_dir, vibe_dir = os.path.join(self.root, 'claude'), os.path.join(self.root, 'vibe')
+        cortex = os.path.join(self.root, 'cortex')
+        claude, _ = run_build_prompt(claude_dir, 'Read,ReportFindings', 'Edit', cortex_path=cortex)
+        vibe, _ = run_build_prompt(vibe_dir, 'Read,ReportFindings', 'Edit', cortex_path=cortex, harness='vibe')
+        self.assertEqual(vibe.replace(vibe_dir, claude_dir), claude)
 
 
 class PrepStepTest(unittest.TestCase):

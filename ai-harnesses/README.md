@@ -25,9 +25,14 @@ variable, and every later step of the job follows it:
 
 - `ai-agent-run` runs the agent on it. Unset, as behind an `ai-agent-setup` that predates the
   switch, it means `claude-code`.
-- A dedicated duty that drives a CLI itself, such as [`ai-pr-review`](../ai-pr-review), calls
-  [`require.sh`](require.sh) as its first step, with the harnesses it runs on. Any other harness
-  fails the duty at once, with an error that names the override.
+- [`ai-issue-agent/run`](../ai-issue-agent/run) and [`ai-pr-review`](../ai-pr-review) run on
+  every harness: they call the `run.sh` and the `progress.jq` of the harness, as `ai-agent-run`
+  does. `ai-pr-review` keeps its own CLI call on `claude-code`, and runs the session of any
+  other harness through `run.sh`.
+- A dedicated duty that drives a CLI itself, such as [`ai-incident-triage`](../ai-incident-triage)
+  and [`ai-bug-scoring`](../ai-bug-scoring), calls [`require.sh`](require.sh) as its first step,
+  with the harnesses it runs on. Any other harness fails the duty at once, with an error that
+  names the override.
 
 [`resolve.sh`](resolve.sh) turns a name into the directory of the harness. It refuses a name that
 is not a directory here holding `install.sh` and `run.sh`, and its error lists the names it
@@ -43,9 +48,9 @@ the harness has no use for is left out, where the table allows it.
 | `install.sh` | yes | `ai-agent-setup`, first | the workspace | Install the CLI, configure its credentials |
 | `prepare.sh` | no | `ai-agent-setup`, after the cortex checkout | the cortex checkout | Whatever the CLI needs in that checkout |
 | `smoke.sh` | no | `ai-agent-setup`, last, unless `skip_smoke_tests` | the cortex checkout | Fail on a broken setup before any duty starts |
-| `run.sh` | yes | `ai-agent-run` | the cortex checkout | Run one headless session |
+| `run.sh` | yes | `ai-agent-run`, `ai-issue-agent/run`, `ai-pr-review` (except on `claude-code`) | the cortex checkout | Run one headless session |
 | `after-run.sh` | no | `ai-agent-run`, once the session ends | the cortex checkout | Check the finished session; warnings only, its exit status is ignored |
-| `progress.jq` | no | `ai-agent-run` and `ai-issue-agent/run`, as `jq -Rr --unbuffered -f` over the stream | — | One job-log line per stream event; never print a tool result |
+| `progress.jq` | no | `ai-agent-run`, `ai-issue-agent/run` and `ai-pr-review` (except on `claude-code`), as `jq -Rr --unbuffered -f` over the stream | — | One job-log line per stream event; never print a tool result |
 
 ### What a phase reads
 

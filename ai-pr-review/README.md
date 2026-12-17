@@ -1,8 +1,9 @@
 # ai-pr-review
 
 On-demand AI review of a pull request. When a human requests a review from the AI reviewer
-account `jahia-ai`, or from the `Jahia/engineering-ai` team, a headless
-[Claude Code](https://code.claude.com) agent reviews the pull request. The agent runs from inside
+account `jahia-ai`, or from the `Jahia/engineering-ai` team, a headless agent reviews the pull
+request, on the harness that the job set up: [Claude Code](https://code.claude.com) or Mistral
+Vibe ([On Vibe](#on-vibe)). The agent runs from inside
 the [cortex harness](https://github.com/Jahia/cortex), and it reaches the LiteLLM gateway through
 the IT mTLS bastion.
 
@@ -76,6 +77,7 @@ artifacts. `src/build-prompt.py` writes the call, and states the allowlist to th
 | `REVIEWED_SHA` | The head of the pull request that the review reads. |
 | `ALLOWED_TOOLS` | The input `claude_code_allowed_tools`, to which the script adds the allow rules that name a path of the run. |
 | `DISALLOWED_TOOLS` | The input `claude_code_disallowed_tools`, to which the script adds the deny rules that name a path of the run. |
+| `AGENT_HARNESS` | The harness of the job, `claude-code` when unset. On `vibe`, the script writes the prompt of [On Vibe](#on-vibe). |
 
 The review file is a versioned contract, which `.claude/skills/pr-review/assets/ci-review.md` of
 Cortex states. Its field `contract` names the version, and `src/submit-review.py` refuses a version
@@ -384,6 +386,35 @@ skips the trail, and prints a `No review trail` warning, in these cases:
   enclosing repository, such as the Cortex checkout.
 - The checkout has no origin, or its origin is not the repository of the pull request. A runner
   that keeps its files can hold the checkout of another repository in the directory.
+
+## On Vibe
+
+The action follows the `AGENT_HARNESS` that `ai-agent-setup` exported, as the reusable workflow
+resolves it from `inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code'`. On `claude-code`,
+the run step calls the `claude` CLI itself, as this README describes. On any other harness, it
+runs one session through `ai-harnesses/<harness>/run.sh`, the contract of
+[`ai-harnesses`](../ai-harnesses/README.md), and narrates it with the `progress.jq` of the
+harness. Every step before and after the session is the same: the pre-fetch, the review file, the
+submit, the trail, the verification.
+
+On `vibe`:
+
+- `run.sh` translates the same allow and deny lists, the rules of the run included, into the
+  policy of Vibe, and installs the hook that matches the `Bash` rules as Claude Code does. The
+  [table of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) states the translation.
+  An `Edit` path rule also gives the `write_file` rule, so the agent writes the review file and
+  the `--collect` files with `write_file`, and nowhere else. `run.sh` adds the log directory with
+  `--add-dir`.
+- Vibe takes no system prompt, so the session reads `review.session.md`: the prompt, then the tool
+  surface.
+- `build-prompt.py` asks for the skill `pr-review` in plain words, because Vibe reads a headless
+  prompt as text, not as a slash command. The surface names the tools of Vibe, and asks the agent
+  to run each lens and each refutation itself: the subagents of Cortex are agents of Claude Code,
+  and the `task` tool of Vibe starts only its `explore` agent. This is temporary, until Cortex
+  supports several harnesses.
+- `summarize-run.py`, `render-transcript.py`, `denied-calls.py` and `status-comment.mjs` also read
+  the streaming output of Vibe. That output names no model and no cost, so the summary row shows
+  the requested model and `n/a`.
 
 ## Determinism & observability
 

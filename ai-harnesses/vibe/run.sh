@@ -77,6 +77,7 @@ fi
 # that hold a worktree, such as cortex-sources acquire and jahia-pr, need a session id and a
 # harness. These are the variables that cortex's .claude/settings.json gives a Claude Code
 # session, and the session directory its SessionStart hook creates. exec keeps the PID.
+# Temporary: remove once cortex implements the vibe harness (multi-harness support in cortex).
 export CORTEX_HARNESS=claude-code
 export CORTEX_SESSION_VARIABLE=CORTEX_VIBE_SESSION_ID
 export CORTEX_VIBE_SESSION_ID="vibe-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$"

@@ -267,7 +267,7 @@ jobs:
   # ai-pr-review action. No finalize: a review holds no lock and no ledger. The gate of the
   # caller posted the sticky status comment this job updates.
   review:
-    name: Review the PR with Claude Code
+    name: Review the PR with the AI agent
     needs: plan
     if: needs.plan.outputs.trigger == 'review'
     runs-on: ${{ fromJSON(needs.plan.outputs.runs_on) }}

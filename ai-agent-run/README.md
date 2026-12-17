@@ -82,7 +82,7 @@ A workflow that runs on both harnesses writes its rules once, the Claude Code wa
 | `Bash(git status:*)`, `Bash(npm test)`, `Bash(git -C sources/*@* diff)` | `[tools.bash] allowlist_extra`: the text before the first `*`, cut back to a whole word (`git -C`), Vibe's read-only defaults kept; the hook below narrows a wider prefix back to the rule |
 | `Bash` alone | `[tools.bash] permission = "always"`, under the deny rules |
 | `Bash(git push:*)`, `Bash(git push * --force*)` denied | the hook below; a rule with no `*` but a final `:*` also goes to `[tools.bash] denylist` |
-| `Write(/out/**)`, `Edit(/src/*)` | `[tools.write_file]`, `[tools.edit]`: `permission = "ask"` with an `allowlist` |
+| `Write(/out/**)`, `Edit(/src/*)` | `[tools.write_file]`, `[tools.edit]`: `permission = "ask"` with an `allowlist`. A path rule of `Edit`, allowed or denied, also goes to `[tools.write_file]`, because Claude Code applies it to Write too |
 | `Write`, `Edit` alone | the same tables with `permission = "always"` |
 | `Write(/path)`, `Edit(/path)`, `Read(/path)` denied | the `denylist` of that tool |
 | `WebFetch`, `WebFetch(domain:example.com)` | `[tools.web_fetch]`: `permission = "always"`, or `allowed_domains` |

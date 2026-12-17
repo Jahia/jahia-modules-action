@@ -83,15 +83,16 @@ handle() {
       fi ;;
     Write|Edit|Read)
       # A path rule: // marks a path absolute from the root, / one relative to the project.
+      # A path rule of Edit applies to Write too in Claude Code, so it also gives the write_file rule.
       spec="${spec#/}"
       if [ "$mode" = disallowed ]; then
         [ -n "$spec" ] || { DISABLED+=("$(vibe_name "$name")"); return 0; }
-        case "$name" in Write) W_DENY+=("$spec") ;; Edit) E_DENY+=("$spec") ;; Read) R_DENY+=("$spec") ;; esac
+        case "$name" in Write) W_DENY+=("$spec") ;; Edit) E_DENY+=("$spec"); W_DENY+=("$spec") ;; Read) R_DENY+=("$spec") ;; esac
       else
         # A path rule on Read allows nothing Vibe would ask about.
         case "$name" in
           Write) if [ -n "$spec" ]; then W_ALLOW+=("$spec"); else W_MODE=always; fi ;;
-          Edit) if [ -n "$spec" ]; then E_ALLOW+=("$spec"); else E_MODE=always; fi ;;
+          Edit) if [ -n "$spec" ]; then E_ALLOW+=("$spec"); W_ALLOW+=("$spec"); else E_MODE=always; fi ;;
         esac
       fi ;;
     WebFetch)

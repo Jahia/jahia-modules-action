@@ -1,4 +1,5 @@
-"""Collect every call the permission layer refused, from one run's stream-json.
+"""Collect every call the permission layer refused, from one run's stream: the stream-json of
+Claude Code or the streaming output of Vibe.
 
 Usage: denied-calls.py <stream-file> <output-file> [--label <run label>]
 Env:   ALLOWED_TOOLS - optional: the --allowedTools value the run used, so the
@@ -121,6 +122,20 @@ except OSError as error:
 # tool and the reason, never the call, and "Bash was denied" is useless next to the command.
 calls = {}
 denials = []
+# Vibe: effect id -> why its approval was asked; the ids of the denials already counted, because
+# Vibe repeats an entry at each update.
+asked = {}
+vibe_denied = set()
+
+
+def is_vibe_denial(error):
+    """A failed Vibe effect that never ran: refused at approval, by a deny rule or by a hook."""
+    if not isinstance(error, dict):
+        return False
+    message = error.get('message')
+    return error.get('code') == 'tool_denied' or (isinstance(message, str) and 'denied' in message.lower())
+
+
 for event in events:
     if event.get('type') == 'assistant':
         for block in (event.get('message') or {}).get('content') or []:
@@ -133,6 +148,26 @@ for event in events:
     elif event.get('type') == 'system' and event.get('subtype') == 'permission_denied':
         tool, detail = calls.get(event.get('tool_use_id'), (event.get('tool_name', '?'), ''))
         denials.append((tool, detail, event.get('decision_reason_type') or 'unknown'))
+    # The streaming output of Vibe: an approval that a headless run refuses, then the failed effect.
+    elif event.get('type') == 'callback' and (event.get('detail') or {}).get('kind') == 'approval':
+        scopes = [p.get('scope') for p in (event['detail'].get('requiredPermissions') or [])
+                  if isinstance(p, dict) and p.get('scope')]
+        asked[event.get('relatedEntryId')] = 'needs approval' + (
+            f": {', '.join(dict.fromkeys(scopes))}" if scopes else '')
+    elif event.get('type') == 'effect' and (event.get('state') or {}).get('status') == 'failed' \
+            and is_vibe_denial(event['state'].get('error')) and event.get('id') not in vibe_denied:
+        vibe_denied.add(event.get('id'))
+        detail = event.get('detail') or {}
+        value = detail.get('input') or {}
+        command = value.get('command') if isinstance(value, dict) else None
+        if not isinstance(command, str):
+            command = (detail.get('display') or {}).get('message') or (json.dumps(value) if value else '')
+        tool = detail.get('toolName') or event.get('title') or '?'
+        # Vibe names its shell tool file_system.bash: the allowlist suggestions below read it as Bash.
+        if tool.rsplit('.', 1)[-1] == 'bash':
+            tool = 'Bash'
+        reason = asked.get(event.get('id')) or (event['state'].get('error') or {}).get('message') or 'denied'
+        denials.append((tool, ' '.join(str(command).split()), ' '.join(str(reason).split())))
 
 # Same command refused five times is one gap, not five.
 tally = {}
