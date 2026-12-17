@@ -30,8 +30,9 @@ inputs:
     default: 'true'
   # Claude Code
   claude_code_allowed_tools:
-    description: 'Claude Code --allowedTools value: the tool rules of the run, in the rule syntax of Claude Code. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Edit(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. An Edit rule also covers the Write tool, and a Write rule with a path matches no call. A Vibe run translates these rules into its own tool policy (see the README of ai-agent-run); a rule the translation cannot hold fails the step with an error naming it.'
-    required: true
+    description: 'Claude Code --allowedTools value: the tool rules of the run, in the rule syntax of Claude Code. A leading // makes a path rule absolute, and $RUNNER_TEMP is absolute already, so add one slash before it: Edit(/$RUNNER_TEMP/out/**). Two render /// and the rule never matches. An Edit rule also covers the Write tool, and a Write rule with a path matches no call. A Vibe run translates these rules into its own tool policy (see the README of ai-agent-run); a rule the translation cannot hold fails the step with an error naming it. Required, unless the caller still passes the deprecated allowed_tools.'
+    required: false
+    default: ''
   claude_code_disallowed_tools:
     description: 'Claude Code --disallowedTools value: the deny rules of the run, in the rule syntax of Claude Code. A deny rule beats an allow rule, including one a cloned repository''s own settings could carry. Empty passes no flag. A Vibe run translates these rules the same way.'
     required: false
@@ -47,6 +48,24 @@ inputs:
   # Vibe
   vibe_tool_permissions:
     description: 'The tool policy of a Vibe run, as a TOML fragment appended to the config.toml of the run''s fresh VIBE_HOME — [tools.bash] / [tools.write_file] / [tools.edit] tables with permission, allowlist, allowlist_extra and denylist keys. A [tools.bash] entry is a command prefix matched up to a word ("ls", never "ls *"). When set, it replaces the translation of the Claude Code tool rules and its pre_tool hook, and a notice says so: use it for a rule that translation cannot hold. A headless Vibe run keeps the ask policy, which refuses instead of asking: empty therefore leaves the agent its read-only defaults, the way an empty Claude allowlist would.'
+    required: false
+    default: ''
+  # Deprecated names of the Claude Code inputs, kept so a caller of v2 written before the harness
+  # choice runs unchanged. The claude_code_* input wins when both are set.
+  allowed_tools:
+    description: 'Deprecated: use claude_code_allowed_tools.'
+    required: false
+    default: ''
+  disallowed_tools:
+    description: 'Deprecated: use claude_code_disallowed_tools.'
+    required: false
+    default: ''
+  permission_mode:
+    description: 'Deprecated: use claude_code_permission_mode.'
+    required: false
+    default: ''
+  debug:
+    description: 'Deprecated: use claude_code_debug.'
     required: false
     default: ''
 
@@ -132,10 +151,11 @@ runs:
         # The pinned model wins over the tier-resolved one of the job environment.
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
         PROGRESS: ${{ inputs.progress }}
-        INPUT_CLAUDE_CODE_ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools }}
-        INPUT_CLAUDE_CODE_DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools }}
-        INPUT_CLAUDE_CODE_PERMISSION_MODE: ${{ inputs.claude_code_permission_mode }}
-        INPUT_CLAUDE_CODE_DEBUG: ${{ inputs.claude_code_debug }}
+        INPUT_CLAUDE_CODE_ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools || inputs.allowed_tools }}
+        INPUT_CLAUDE_CODE_DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools || inputs.disallowed_tools }}
+        # These two carry a default, so the deprecated name wins only when a caller sets it.
+        INPUT_CLAUDE_CODE_PERMISSION_MODE: ${{ inputs.permission_mode || inputs.claude_code_permission_mode }}
+        INPUT_CLAUDE_CODE_DEBUG: ${{ inputs.debug || inputs.claude_code_debug }}
         INPUT_VIBE_TOOL_PERMISSIONS: ${{ inputs.vibe_tool_permissions }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"

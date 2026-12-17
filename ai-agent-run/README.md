@@ -135,12 +135,14 @@ nothing here.
 | `job_timeout_minutes` | no | `''` | The calling job's `timeout-minutes`, unchanged; see [Timeout](#timeout) |
 | `progress` | no | `true` | One line per stream event in the job log while the agent runs; tool results stay out. `false` keeps the step quiet |
 | **Claude Code** | | | |
-| `claude_code_allowed_tools` | yes | — | The `--allowedTools` value: the tool rules of the run, in the rule syntax of Claude Code. A Vibe run translates them into its own tool policy ([Tool rules on Vibe](#tool-rules-on-vibe)) |
+| `claude_code_allowed_tools` | yes\* | — | The `--allowedTools` value: the tool rules of the run, in the rule syntax of Claude Code. A Vibe run translates them into its own tool policy ([Tool rules on Vibe](#tool-rules-on-vibe)) |
 | `claude_code_disallowed_tools` | no | `''` | The `--disallowedTools` value: the deny rules of the run, in the rule syntax of Claude Code; a deny rule beats an allow rule, a cloned repository's own settings included. A Vibe run translates them the same way |
 | `claude_code_permission_mode` | no | `dontAsk` | The `--permission-mode` value; headless runs keep `dontAsk` |
 | `claude_code_debug` | no | `false` | Adds `--debug-file`, so the debug log lands in `log_dir/agent.debug.log` |
 | **Vibe** | | | |
 | `vibe_tool_permissions` | no | `''` | The tool policy of the run, a TOML fragment (`[tools.bash]`, `[tools.write_file]`, `[tools.edit]` tables) appended to the run's `config.toml` in place of the translation of the Claude Code tool rules and its hook; for a rule the translation cannot hold. A `[tools.bash]` entry is a command prefix: `"ls"`, never `"ls *"` |
+| **Deprecated** | | | |
+| `allowed_tools`, `disallowed_tools`, `permission_mode`, `debug` | no | `''` | The names of the Claude Code inputs before the harness choice, kept so an older caller of `v2` runs unchanged. The `claude_code_*` input wins when both are set. \*`allowed_tools` stands in for `claude_code_allowed_tools` |
 
 ## Outputs
 

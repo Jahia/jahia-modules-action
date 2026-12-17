@@ -71,6 +71,19 @@ inputs:
     description: 'Base URL of the Mistral API that vibe_mistral_api_key reaches, with no /v1. The reusable workflows pass the AI_MISTRAL_BASE_URL variable. Empty means https://api.mistral.ai.'
     required: false
     default: ''
+  # Deprecated inputs of v2 written before models_config, kept so such a caller runs unchanged.
+  default_opus_model:
+    description: 'Deprecated: use models_config. The model behind the opus alias of Claude Code, read only when models_config is empty.'
+    required: false
+    default: ''
+  default_sonnet_model:
+    description: 'Deprecated: use models_config. The model behind the sonnet alias of Claude Code, read only when models_config is empty.'
+    required: false
+    default: ''
+  default_haiku_model:
+    description: 'Deprecated: use models_config. The model behind the haiku alias of Claude Code, read only when models_config is empty.'
+    required: false
+    default: ''
 
 outputs:
   cortex_path:
@@ -111,9 +124,12 @@ runs:
         MODELS_CONFIG: ${{ inputs.models_config }}
         HARNESS: ${{ inputs.harness }}
         COMPLEXITY: ${{ inputs.complexity }}
+        DEPRECATED_OPUS_MODEL: ${{ inputs.default_opus_model }}
+        DEPRECATED_SONNET_MODEL: ${{ inputs.default_sonnet_model }}
+        DEPRECATED_HAIKU_MODEL: ${{ inputs.default_haiku_model }}
       run: |
         RESOLVED=$(python3 - "$MODELS_CONFIG" "$HARNESS" "$COMPLEXITY" <<'EOF'
-        import json, sys
+        import json, os, sys
         raw, harness, complexity = sys.argv[1], sys.argv[2], sys.argv[3]
         # Errors go to stderr: stdout is captured by the command substitution as the assignments.
         def fail(title, message):
@@ -124,6 +140,15 @@ runs:
                 fail('No model policy',
                      "harness 'vibe' runs on a named model: give ai-agent-setup a models_config "
                      "(the AI_AGENT_MODELS organization variable in the reusable workflows)")
+            deprecated = {alias: os.environ.get(f'DEPRECATED_{alias}_MODEL', '').strip()
+                          for alias in ('OPUS', 'SONNET', 'HAIKU')}
+            if any(deprecated.values()):
+                print('::warning::default_opus_model, default_sonnet_model and default_haiku_model '
+                      'are deprecated: pass models_config instead', file=sys.stderr)
+                for alias, model in deprecated.items():
+                    if model:
+                        print(f'ALIAS_{alias}_MODEL={model}')
+                sys.exit(0)
             print('::warning::No models_config: the installed CLI keeps its own model aliases, '
                   'so its default model answers', file=sys.stderr)
             sys.exit(0)
