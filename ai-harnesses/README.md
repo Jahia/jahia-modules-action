@@ -86,9 +86,14 @@ reads from that variable as its `allowed_models` setting) for `vibe` alone. No p
 
 `run.sh` writes the session stream to stdout and its diagnostics to stderr: the action sends the
 first to `agent.stream.jsonl` and the second to `agent.stderr.log`. Its file descriptor 3 is the
-job log, for a notice that must reach a reader. It ends with `exec` of the CLI, so the budget
-signal of the action reaches the CLI itself. The action owns the budget (`timeout` at
-`BUDGET_MINUTES`), the exit code and the error lines, the same for every harness.
+job log, for a notice that must reach a reader. The budget signal of the action must reach the
+CLI itself: `run.sh` ends with `exec` of the CLI, or passes the signal on. The action owns the
+budget (`timeout` at `BUDGET_MINUTES`), the exit code and the error lines, the same for every
+harness.
+
+A caller may also set `AGENT_CONTINUE_CHECK`, a command line that `run.sh` runs with `bash -c`
+when the CLI exits 0: its exit 0 says the work of the session remains. A harness that can resume
+a session resumes it then; `vibe` does, and `claude-code` ignores the variable.
 
 ## claude-code
 
@@ -131,6 +136,16 @@ matches each shell command against the `Bash` rules as Claude Code does. Its tes
 a path outside its working directories, where Claude Code has no such check on a shell command.
 It also passes `--time-limit` one minute below
 the budget, so Vibe closes the session itself before the action stops it.
+
+A headless Vibe session ends at the first reply with no tool call, even with work left. `run.sh`
+therefore starts the session under a known `--session-id`, and runs the CLI as a child whose
+budget signal it passes on. When the CLI exits 0 with two minutes of the budget left, and
+`AGENT_CONTINUE_CHECK` says the work remains, it runs `vibe --resume <id>` with a short prompt to
+continue, at most three times, each with the time that remains as its `--time-limit`. Each run
+rewrites `export.json`, so `run.sh` keeps the one before a resume as `export.<n>.json`. Its tests
+run a stub CLI, in `tests/test_run.py`. At the end, `run.sh` writes what each background
+process of the session printed, which the session journal keeps as raw segments, to
+`processes/<process id>.log` in `$LOG_DIR`, without its terminal escapes.
 
 Claude Code loads the `.claude/skills/` of the cortex checkout by itself; Vibe reads skills from
 the `skill_paths` of its `config.toml` and from no project directory of that layout. `prepare.sh`
