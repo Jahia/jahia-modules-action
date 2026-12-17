@@ -25872,7 +25872,6 @@ const renderSummary = (outputs, promptLength) => {
         'trigger',
         'runs_on',
         'timeout_minutes',
-        'model',
         'model_complexity',
         'issue_url',
         'session_index',

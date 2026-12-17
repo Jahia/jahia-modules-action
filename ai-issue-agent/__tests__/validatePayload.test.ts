@@ -263,7 +263,7 @@ describe('renderSummary', () => {
     const summary = renderSummary(run(valid({ model_complexity: 'complex' })), 11)
     expect(summary).toContain('### AI agent execution')
     expect(summary).toContain('| timeout_minutes | `65` |')
-    expect(summary).toContain('| model | `` |')
+    expect(summary).not.toContain('| model |')
     expect(summary).toContain('| model_complexity | `complex` |')
     expect(summary).toContain('| prompt length | 11 characters |')
   })

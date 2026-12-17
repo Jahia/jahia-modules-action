@@ -202,7 +202,6 @@ export const renderSummary = (outputs: DispatchOutputs, promptLength: number): s
     'trigger',
     'runs_on',
     'timeout_minutes',
-    'model',
     'model_complexity',
     'issue_url',
     'session_index',
