@@ -105,6 +105,30 @@ class IssueAgentDefaults(unittest.TestCase):
         ):
             self.assertIsNone(self.refused(command), command)
 
+    def test_the_session_drives_a_cypress_run(self):
+        # The calls a jcontent run refused (jahia-modules-action#587, run 50133587765).
+        for prefix in ("npm", "rm", "sed", "sleep", "free", "which", "google-chrome --version"):
+            self.assertIn(prefix, self.rules["prefixes"], prefix)
+        for command in (
+            "sleep 90",
+            "free -g",
+            "which google-chrome chromium",
+            "google-chrome --version",
+            "npm init -y && npm install playwright-core",
+            "sed -i 's/a.groovy/b.groovy/' labs/jahia/provisioning/list-sets.yaml",
+            "rm -rf sources/jcontent/tests/results",
+        ):
+            self.assertIsNone(self.refused(command), command)
+
+    def test_the_session_greps_recursively(self):
+        self.assertIn("sensitive_file_patterns = []", self.policy)
+
+    def test_no_rule_reads_the_environment_or_elevates(self):
+        # Left to Vibe, whose headless run refuses a command its allowlist lacks.
+        for prefix in ("env", "printenv", "sudo"):
+            self.assertNotIn(prefix, self.rules["prefixes"], prefix)
+        self.assertIsNotNone(self.refused("google-chrome --version && gh api repos/x"))
+
     def test_the_deny_rules_hold_past_a_lab_command(self):
         for command in ("docker ps && gh api repos/x", "npx cypress run; git push --force"):
             self.assertIsNotNone(self.refused(command), command)

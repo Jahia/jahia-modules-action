@@ -302,12 +302,14 @@ code.
 
 To reproduce a bug, or to capture screenshots and videos with Cypress, the agent starts a
 local Jahia in Docker. The cortex `jahia-env` skill runs `cortex-lab` and `jahia-provisioning`,
-and Cypress runs through `node`, `npx` or `yarn`. All of these are allowed, with `docker`.
+and Cypress runs through `node`, `npm`, `npx` or `yarn`. All of these are allowed, with `docker`.
+Around a Cypress run, the agent also needs `rm`, `sed` (an edit of a provisioning manifest),
+`sleep`, `free`, `which` and `google-chrome --version`, which are allowed too.
 
-`docker`, `node`, `npx` and `yarn` run any code, and `GH_TOKEN` is in their environment. For
-example, `docker run` can start an image that holds `gh`, and `node -e` can call the GitHub
+`docker`, `node`, `npm`, `npx` and `yarn` run any code, and `GH_TOKEN` is in their environment.
+For example, `docker run` can start an image that holds `gh`, and `node -e` can call the GitHub
 API. The deny list matches the text of a command, so it refuses `gh api …`, but not
-`node -e "…"` that calls the same API. For these four commands, the deny list stops only the
+`node -e "…"` that calls the same API. For these five commands, the deny list stops only the
 direct spellings. The real limit is the reach of the token, as for the issue writes below.
 The token belongs to the agent account, whose GitHub rights are narrower than those of a team
 member, and the runner holds no resource that could cause harm. The deny list stays as a guard on

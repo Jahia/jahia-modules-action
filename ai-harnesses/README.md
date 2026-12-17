@@ -126,8 +126,10 @@ and `claude_code_disallowed_tools` (a helper the phase calls, not a phase; the
 holds a `Bash` rule only as a command prefix, so with the translation `run.sh` also writes the
 `hooks.toml` of the copy: a strict `pre_tool` hook, [`bash-guard.py`](vibe/bash-guard.py), that
 matches each shell command against the `Bash` rules as Claude Code does. Its tests run with
-`python3 -m unittest discover -s ai-harnesses/vibe/tests`. `run.sh` passes `--add-dir "$LOG_DIR"`,
-because Vibe refuses a path outside its working directories, and `--time-limit` one minute below
+`python3 -m unittest discover -s ai-harnesses/vibe/tests`. `run.sh` passes `--add-dir` for
+`$LOG_DIR`, `/tmp`, `~/.cache` (the Cypress binary) and `$GITHUB_WORKSPACE`, because Vibe refuses
+a path outside its working directories, where Claude Code has no such check on a shell command.
+It also passes `--time-limit` one minute below
 the budget, so Vibe closes the session itself before the action stops it.
 
 Claude Code loads the `.claude/skills/` of the cortex checkout by itself; Vibe reads skills from

@@ -138,6 +138,9 @@ fi
 if [ ${#B_ALLOW[@]} -gt 0 ] || [ ${#B_DENY[@]} -gt 0 ] || [ "$B_MODE" = always ]; then
   echo '[tools.bash]'
   [ "$B_MODE" = always ] && echo 'permission = "always"'
+  # Claude Code has no guard on .env reads. Vibe's makes every recursive grep, and its Grep
+  # tool, approvable only as the exact command, which a headless run refuses.
+  echo 'sensitive_file_patterns = []'
   # allowlist_extra keeps Vibe's read-only defaults; a headless ask policy refuses the rest.
   [ ${#B_ALLOW[@]} -gt 0 ] && printf 'allowlist_extra = %s\n' "$(list "${B_ALLOW[@]}")"
   # denylist replaces Vibe's defaults (vim, tmux, ...), which a headless run cannot use anyway.
