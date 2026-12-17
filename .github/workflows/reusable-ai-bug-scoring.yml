@@ -1,6 +1,6 @@
 # This workflow gives a PM score to each open bug of the Jahia organization, with system A2: a
-# deterministic job selects the open issues of type Bug whose PM Score issue field is empty, a
-# Claude Code agent records the factors of each one, and a script adds the points, writes the
+# deterministic job selects the open issues of type Bug whose PM Score issue field is empty, an
+# agent, on the harness of AI_AGENT_HARNESS, records the factors of each one, and a script adds the points, writes the
 # field and posts a breakdown comment. It never changes code, labels or any other field. A person
 # who empties the field asks for a new score.
 #
@@ -62,7 +62,7 @@ on:
         required: false
         default: "stable"
       harness:
-        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context. The duty refuses a harness it is not ported to."
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context."
         type: string
         required: false
         default: ""
@@ -109,7 +109,7 @@ on:
         required: false
         default: "stable"
       harness:
-        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code. The duty refuses a harness it is not ported to."
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code."
         type: string
         required: false
         default: ""
@@ -142,7 +142,7 @@ jobs:
           echo "status=${STATUS}" >> "$GITHUB_OUTPUT"
 
   score:
-    name: Score the bugs with Claude Code
+    name: Score the bugs with the agent
     needs: select-bugs
     if: needs.select-bugs.outputs.has_bugs == 'true'
     # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the flavour, and a hosted label maps to its self-hosted pool.

@@ -1,6 +1,6 @@
 # This workflow triages open "automated-incident" issues (nightly test failures) across the
 # whole organization, from this single repository: a deterministic job searches for issues whose
-# latest failure was not yet analyzed, then a Claude Code agent (running from the cortex harness,
+# latest failure was not yet analyzed, then an agent on the harness of AI_AGENT_HARNESS (running from the cortex checkout,
 # reaching internal services through the IT mTLS bastion) analyzes each failed run's logs and
 # posts its conclusion as a comment on the issue. Analysis only — it never changes code.
 #
@@ -74,7 +74,7 @@ on:
         required: false
         default: "litellm-prod.int.jahia.com qa.jahia.com"
       harness:
-        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context. The duty refuses a harness it is not ported to."
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context."
         type: string
         required: false
         default: ""
@@ -131,7 +131,7 @@ on:
         required: false
         default: "litellm-prod.int.jahia.com qa.jahia.com"
       harness:
-        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code. The duty refuses a harness it is not ported to."
+        description: "Agent harness of the duty: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code."
         type: string
         required: false
         default: ""
@@ -163,7 +163,7 @@ jobs:
           echo "status=${STATUS}" >> "$GITHUB_OUTPUT"
 
   triage:
-    name: Analyze incidents with Claude Code
+    name: Analyze incidents with the agent
     needs: select-issues
     if: needs.select-issues.outputs.has_issues == 'true' && !inputs.dry_run
     # GitHub assigns a bare self-hosted job to any pool's idle runner; pin the flavour, and a hosted label maps to its self-hosted pool.

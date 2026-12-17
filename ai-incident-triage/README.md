@@ -1,8 +1,9 @@
 # ai-incident-triage
 
 Automated analysis of nightly test-failure issues (label `automated-incident`): a
-deterministic, LLM-free action selects the issues worth analyzing, then a headless
-[Claude Code](https://code.claude.com) agent — running from inside the
+deterministic, LLM-free action selects the issues worth analyzing, then a headless agent, on
+the harness that the job set up ([Claude Code](https://code.claude.com) or Mistral Vibe,
+[On Vibe](#on-vibe)) — running from inside the
 [cortex harness](https://github.com/Jahia/cortex), over the Jahia VPN — analyzes each failed
 run's logs and posts its conclusion as a comment on the issue.
 
@@ -66,9 +67,9 @@ installs the CLI, exports the LiteLLM env, and clones cortex) and an established
 | `issues` | yes | — | JSON array produced by `select-issues` |
 | `github_token` | yes | — | Token used by the agent to read issues/runs and post comments |
 | `cortex_path` | yes | — | Absolute path of the cortex checkout (from `ai-agent-setup`) |
-| `model` | no | `sonnet` | Claude Code `--model` value: an `opus`/`sonnet`/`haiku` alias the gateway maps, or a model name it serves verbatim (see [ai-pr-review's "Which model runs"](../ai-pr-review/README.md#which-model-runs)) |
+| `model` | no | `sonnet` | `--model` value of the CLI of the harness: an `opus`/`sonnet`/`haiku` alias the gateway maps, or a model name it serves verbatim (see [ai-pr-review's "Which model runs"](../ai-pr-review/README.md#which-model-runs)) |
 | `marker` | no | `<!-- cortex-incident-triage -->` | Marker the agent must put in every triage comment |
-| `claude_code_allowed_tools` | no | see `action.yml` | Claude Code `--allowedTools` value: the tool rules of the triage, in the rule syntax of Claude Code |
+| `claude_code_allowed_tools` | no | see `action.yml` | The tool rules of the triage, in the rule syntax of Claude Code: the `--allowedTools` value on Claude Code, translated into the tool policy of Vibe on Vibe |
 
 | Output | Description |
 |---|---|
@@ -93,7 +94,7 @@ installs the CLI, exports the LiteLLM env, and clones cortex) and an established
 
 ## Analysis-only guarantee
 
-The session loads the `cortex-secret-mask` mod.
+On Claude Code, the session loads the `cortex-secret-mask` mod.
 [`ai-agent-setup`](../ai-agent-setup#credentials-in-the-output-of-a-tool) states what the mask
 covers and when a step warns.
 
@@ -116,6 +117,31 @@ signature (unreachable maven artifact, `devtools.jahia.com` connect timeout), th
 restart the failed jobs (`gh-wrapper run rerun --failed`) — and only then. The rerun permission is
 granted only when `post_comments` is true; review mode stays strictly observational.
 
+## On Vibe
+
+The action follows the `AGENT_HARNESS` that `ai-agent-setup` exported, as the reusable workflow
+resolves it from `inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code'`. On `claude-code`, the
+run step calls the `claude` CLI itself, as this README describes. On any other harness, it runs
+the session through `ai-harnesses/<harness>/run.sh`, the contract of
+[`ai-harnesses`](../ai-harnesses/README.md), and narrates it live with the `progress.jq` of the
+harness. Every step before and after the session is the same.
+
+On `vibe`:
+
+- `run.sh` translates the same allowlist, the rerun rules included, into the policy of Vibe, and
+  installs the hook that matches the `Bash` rules as Claude Code does. The
+  [table of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) states the translation.
+  `run.sh` adds the log directory with `--add-dir`, where the review-mode comment files land.
+- `build-prompts.py` ends the prompt with the tools of Vibe that the names of Claude Code in the
+  prompt and in the `analyze-jahia-ci` skill map to. This is temporary, until Cortex supports
+  several harnesses.
+- No secret mask loads: the `cortex-secret-mask` mod is a mod of Claude Code.
+- `summarize-run.py` also reads the streaming output of Vibe. That output names no model and no
+  cost, so the job log names the requested model, and the summary row shows the outcome by the
+  exit code and `n/a` for the duration and the cost.
+- The comment footer names the agent as the version the CLI prints, such as `vibe 3.2.4`, with
+  the requested model.
+
 ## Requirements
 
 - Self-hosted Ubuntu runner. Runners are typically ephemeral; all state lives and dies
@@ -124,7 +150,7 @@ granted only when `post_comments` is true; review mode stays strictly observatio
   `ai-agent-setup`, which warns on gaps).
 - Org secrets/vars: `GH_ISSUES_PRS_CHORES`, `AI_LITELLM_AUTH_TOKEN_USAGE_INCIDENTS`,
   `AI_LITELLM_BASE_URL`,
-  `AI_AGENT_MODELS` (whose `claude-code` tiers fill the three aliases),
+  `AI_AGENT_MODELS` (whose `claude-code` tiers fill the three aliases, and whose `vibe` tiers name the model on Vibe),
   `CORTEX_TELEMETRY_TOKEN` (cortex's own usage reporting; a run without it still succeeds and reports nothing),
   plus the mTLS bastion surface
   (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`, `INFRAJAHIA_MTLS_STEP_ROOT`,

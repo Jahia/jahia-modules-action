@@ -1,5 +1,5 @@
 name: AI Bug Scoring
-description: Runs a Claude Code agent to record the PM score factors of each selected bug, then applies them with the jahia-pm-score tool of the cortex checkout, which adds the points of system A2 and writes the PM Score issue field and a breakdown comment
+description: Runs an agent, on the harness ai-agent-setup installed (Claude Code or Mistral Vibe), to record the PM score factors of each selected bug, then applies them with the jahia-pm-score tool of the cortex checkout, which adds the points of system A2 and writes the PM Score issue field and a breakdown comment
 
 inputs:
   bugs:
@@ -12,7 +12,7 @@ inputs:
     description: 'Token that writes the PM Score issue field (push access to every selected repository)'
     required: true
   model:
-    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. The factors are judgment calls that the rubric was calibrated on with a complex-tier model: the reusable workflow declares it complex.'
+    description: 'Escape hatch: one model name, passed to the CLI of the harness as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. The factors are judgment calls that the rubric was calibrated on with a complex-tier model: the reusable workflow declares it complex.'
     required: false
     default: ''
   dry_run:
@@ -39,10 +39,17 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    # The duty drives the Claude Code CLI itself, so a job set up with another harness stops here.
-    - name: Refuse a harness this duty does not run yet
+    # Claude Code runs through the CLI call of the agent step below; any other harness runs through
+    # the phase scripts of ai-harnesses/<harness>, the contract of ai-harnesses/README.md.
+    - name: Resolve the agent harness
+      id: harness
       shell: bash
-      run: bash "$GITHUB_ACTION_PATH/../ai-harnesses/require.sh" ai-bug-scoring claude-code
+      run: |
+        HARNESS="${AGENT_HARNESS:-claude-code}"
+        DIR=$(bash "$GITHUB_ACTION_PATH/../ai-harnesses/resolve.sh" "$HARNESS")
+        echo "Agent harness: $HARNESS ($DIR)"
+        echo "name=$HARNESS" >> "$GITHUB_OUTPUT"
+        echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
     # A self-hosted runner guarantees no `node` on PATH — this step's own Node is the one the
     # bundled scripts (dist/*) run on.
@@ -71,6 +78,8 @@ runs:
       working-directory: ${{ steps.prep.outputs.logs_dir }}
       env:
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        AGENT_HARNESS: ${{ steps.harness.outputs.name }}
+        HARNESS_DIR: ${{ steps.harness.outputs.dir }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         BATCHES: ${{ steps.prep.outputs.batches }}
       run: |
@@ -86,15 +95,49 @@ runs:
           echo "| Scope | Outcome | Turns | Duration | Cost (USD) | Exit code |"
           echo "|---|---|---|---|---|---|"
         } >> "$GITHUB_STEP_SUMMARY"
+        if [ "$AGENT_HARNESS" != "claude-code" ]; then
+          # run.sh translates the Claude Code rules into the policy of the harness. Claude Code's
+          # dontAsk refuses every tool the rules leave out, while Vibe runs its read-only shell
+          # commands and its web search without asking: the deny rules keep it with no shell and no network.
+          export INPUT_CLAUDE_CODE_ALLOWED_TOOLS="$ALLOWED_TOOLS"
+          export INPUT_CLAUDE_CODE_DISALLOWED_TOOLS="Bash,WebFetch,WebSearch"
+          # One job-log line per stream event, through the filter of the harness; a filter that
+          # fails, or a runner with no jq, consumes the pipe in silence so tee keeps the stream whole.
+          progress() {
+            if [ -f "$HARNESS_DIR/progress.jq" ] && command -v jq >/dev/null 2>&1; then
+              jq -Rr --unbuffered -f "$HARNESS_DIR/progress.jq" || cat > /dev/null
+            else
+              cat > /dev/null
+            fi
+          }
+        fi
         for n in $(seq 1 "$BATCHES"); do
           STREAM_FILE="$LOG_DIR/batch-$n.stream.jsonl"
           EXIT_CODE=0
-          claude -p "$(cat "$LOG_DIR/batch-$n.prompt.md")" \
-            --allowedTools "$ALLOWED_TOOLS" \
-            --permission-mode dontAsk \
-            --output-format stream-json \
-            --verbose $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
-            > "$STREAM_FILE" 2> "$LOG_DIR/batch-$n.stderr.log" || EXIT_CODE=$?
+          if [ "$AGENT_HARNESS" = "claude-code" ]; then
+            claude -p "$(cat "$LOG_DIR/batch-$n.prompt.md")" \
+              --allowedTools "$ALLOWED_TOOLS" \
+              --permission-mode dontAsk \
+              --output-format stream-json \
+              --verbose $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
+              > "$STREAM_FILE" 2> "$LOG_DIR/batch-$n.stderr.log" || EXIT_CODE=$?
+          else
+            # One session of the harness per batch, as ai-agent-run runs one; fd 3 is the job log
+            # for the notices of the harness phases. PIPESTATUS keeps the agent's exit code.
+            export PROMPT_FILE="$LOG_DIR/batch-$n.prompt.md"
+            echo "--- Agent run $n (event · detail), live ---"
+            set +e
+            exec 3>&1
+            bash "$HARNESS_DIR/run.sh" 2> "$LOG_DIR/batch-$n.stderr.log" \
+              | tee "$STREAM_FILE" \
+              | progress
+            EXIT_CODE=${PIPESTATUS[0]}
+            exec 3>&-
+            set -e
+            if [ -f "$HARNESS_DIR/after-run.sh" ]; then
+              bash "$HARNESS_DIR/after-run.sh" || echo "::warning::the after-run phase of the harness exited $?"
+            fi
+          fi
           "${{ steps.node.outputs.bin }}" "$GITHUB_ACTION_PATH/dist/summarize-run/index.js" "$STREAM_FILE" "batch $n" "$EXIT_CODE"
           if [ "$EXIT_CODE" -ne 0 ]; then
             echo "::warning::Agent run $n exited with code $EXIT_CODE — its bugs with no factors stay unscored and the next run tries them again"
@@ -115,20 +158,27 @@ runs:
         DRY_RUN: ${{ inputs.dry_run }}
         MARKER: ${{ inputs.marker }}
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        AGENT_HARNESS: ${{ steps.harness.outputs.name }}
         GH_TOKEN: ${{ inputs.github_token }}
         FIELD_TOKEN: ${{ inputs.field_token }}
         CORTEX_PATH: ${{ inputs.cortex_path }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
-        AGENT="Claude Code $(claude --version 2>/dev/null | head -1 || echo '(version unknown)')"
-        # Name the model that answers, not the alias asked for.
-        case "$AGENT_MODEL" in
-          opus)   MODEL_LABEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-$AGENT_MODEL}" ;;
-          sonnet) MODEL_LABEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-$AGENT_MODEL}" ;;
-          haiku)  MODEL_LABEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-$AGENT_MODEL}" ;;
-          *)      MODEL_LABEL="$AGENT_MODEL" ;;
-        esac
+        if [ "$AGENT_HARNESS" = "claude-code" ]; then
+          AGENT="Claude Code $(claude --version 2>/dev/null | head -1 || echo '(version unknown)')"
+          # Name the model that answers, not the alias asked for.
+          case "$AGENT_MODEL" in
+            opus)   MODEL_LABEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-$AGENT_MODEL}" ;;
+            sonnet) MODEL_LABEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-$AGENT_MODEL}" ;;
+            haiku)  MODEL_LABEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-$AGENT_MODEL}" ;;
+            *)      MODEL_LABEL="$AGENT_MODEL" ;;
+          esac
+        else
+          # ai-agent-setup exports the version that the CLI of every harness prints, such as "vibe 3.2.4".
+          AGENT="${AGENT_CLI_VERSION:-$AGENT_HARNESS}"
+          MODEL_LABEL="$AGENT_MODEL"
+        fi
         [ -n "$MODEL_LABEL" ] && AGENT="$AGENT · model: $MODEL_LABEL"
         DRY_FLAG=""
         [ "$DRY_RUN" = "true" ] && DRY_FLAG="--dry-run"

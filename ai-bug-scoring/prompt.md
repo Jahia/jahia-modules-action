@@ -4,7 +4,7 @@ factors with the skill's `jahia-pm-score` tool, which adds the points: you compu
 
 1. Read the rubric of the skill, copied to `__RUBRIC__`.
 2. For each ticket below, read the ticket file, judge it with the rubric, and write its factors
-   object to the factors file named next to it, with the Write tool:
+   object to the factors file named next to it, with the Write tool (`write_file` on Mistral Vibe):
 
 __TICKETS__
 

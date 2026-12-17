@@ -1,8 +1,9 @@
 # ai-bug-scoring
 
 Gives each open bug a PM score with system A2, so the PM can rank the bugs that wait for a decision.
-A deterministic, LLM-free action selects the bugs whose score field is empty. A headless
-[Claude Code](https://code.claude.com) agent records the factors of each bug. A script adds the
+A deterministic, LLM-free action selects the bugs whose score field is empty. A headless agent,
+on the harness that the job set up ([Claude Code](https://code.claude.com) or Mistral Vibe,
+[On Vibe](#on-vibe)), records the factors of each bug. A script adds the
 points, writes the PM Score issue field and posts one breakdown comment on the bug.
 
 The agent never writes to GitHub. It reads the ticket files that a script fetched, and writes one
@@ -81,7 +82,7 @@ Runs the agent, then scores and writes. Requires [`ai-agent-setup`](../ai-agent-
 | `bugs` | — | JSON array produced by `select-bugs` |
 | `github_token` | — | Token that reads the issues and posts the comments |
 | `field_token` | — | Token that writes the PM Score issue field (push access to every selected repository) |
-| `model` | `opus` | Claude Code `--model` value |
+| `model` | `opus` | `--model` value of the CLI of the harness |
 | `dry_run` | `false` | `true` runs the agent but writes nothing; `false` writes the field and posts the comments |
 | `marker` | `<!-- ai-bug-scoring -->` | Hidden marker of the comment |
 | `batch_size` | `10` | Tickets per agent run; each run starts with a fresh context |
@@ -105,6 +106,29 @@ Runs the agent, then scores and writes. Requires [`ai-agent-setup`](../ai-agent-
 - **Development iteration**: `gh workflow run reusable-ai-bug-scoring.yml --ref <branch> -f max_bugs=5 -f dry_run=true`.
   Dispatching a branch requires the workflow file to exist on `main` too.
 
+## On Vibe
+
+The action follows the `AGENT_HARNESS` that `ai-agent-setup` exported, as the reusable workflow
+resolves it from `inputs.harness || vars.AI_AGENT_HARNESS || 'claude-code'`. On `claude-code`, the
+agent step calls the `claude` CLI itself. On any other harness, it runs one session for each batch
+through `ai-harnesses/<harness>/run.sh`, the contract of
+[`ai-harnesses`](../ai-harnesses/README.md), and narrates it live with the `progress.jq` of the
+harness. The preparation, the scoring and the report are the same.
+
+On `vibe`:
+
+- `run.sh` translates the same rules into the policy of Vibe: the `Edit` rule on `factors/` also
+  gives the `write_file` rule, so the agent writes the factors files and nothing else. The
+  [table of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) states the translation.
+- Claude Code refuses every tool that the rules leave out, but Vibe runs its read-only shell
+  commands and its web search without asking. The action therefore also passes the deny rules
+  `Bash,WebFetch,WebSearch`, so the agent keeps no shell and no network.
+- The traces of `summarize-run` also read the streaming output of Vibe. That output names no model
+  and no cost, so the job log names the requested model, and the summary row shows the outcome by
+  the exit code and `n/a` for the duration and the cost.
+- The comment names the agent as the version the CLI prints, such as `vibe 3.2.4`, with the
+  requested model.
+
 ## Development
 
 The scripts are a TypeScript package in the style of [`ai-issue-agent`](../ai-issue-agent):
@@ -124,7 +148,7 @@ sources, so run it before pushing.
   `BASTION_SSH_PRIVATE_KEY_JAHIACI` (the 30-day log upload to the Jahia
   servers),
   `AI_LITELLM_AUTH_TOKEN` (the shared gateway key), `AI_LITELLM_BASE_URL`,
-  `AI_AGENT_MODELS` (whose `claude-code` tiers fill the three aliases), `CORTEX_TELEMETRY_TOKEN`, and the mTLS
+  `AI_AGENT_MODELS` (whose `claude-code` tiers fill the three aliases, and whose `vibe` tiers name the model on Vibe), `CORTEX_TELEMETRY_TOKEN`, and the mTLS
   bastion surface (`INFRAJAHIA_MTLS_CA_URL`, `INFRAJAHIA_MTLS_BASTION`,
   `INFRAJAHIA_MTLS_STEP_ROOT`, `INFRAJAHIA_MTLS_SERVER_CA`).
 - The agent job needs `permissions: id-token: write` for the tunnel, and the repository that runs

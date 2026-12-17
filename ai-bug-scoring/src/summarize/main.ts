@@ -2,8 +2,9 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { compact } from './compact'
 import { traceRun } from './traceRun'
 
-// summarize-run entry point: prints the trace of one headless run from its stream-json output and
-// appends one summary row. It always exits 0 — reporting must not mask the agent's own exit code.
+// summarize-run entry point: prints the trace of one headless run from its stream, the stream-json
+// of Claude Code or the streaming output of Vibe, and appends one summary row. It always exits 0 —
+// reporting must not mask the agent's own exit code.
 const run = (): void => {
   const [streamPath = '', key = '', exitCode = ''] = process.argv.slice(2)
 
@@ -22,7 +23,7 @@ const run = (): void => {
     console.log(`[warn] could not read stream file: ${String(error)}`)
   }
 
-  const trace = traceRun(events, key, exitCode)
+  const trace = traceRun(events, key, exitCode, process.env.AGENT_MODEL ?? '')
   for (const line of trace.lines) console.log(line)
   if (trace.result !== null) {
     writeFileSync(

@@ -1,5 +1,5 @@
 name: AI Incident Triage
-description: Runs a Claude Code agent from the cortex harness to analyze automated-incident issues and post a triage comment on each
+description: Runs an agent from the cortex harness, on the harness ai-agent-setup installed (Claude Code or Mistral Vibe), to analyze automated-incident issues and post a triage comment on each
 
 inputs:
   issues:
@@ -12,7 +12,7 @@ inputs:
     description: 'Absolute path of the cortex checkout (from ai-agent-setup)'
     required: true
   model:
-    description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. Triage reads logs and matches known signatures: the reusable workflow declares it medium.'
+    description: 'Escape hatch: one model name, passed to the CLI of the harness as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. Triage reads logs and matches known signatures: the reusable workflow declares it medium.'
     required: false
     default: ''
   marker:
@@ -23,9 +23,9 @@ inputs:
     description: 'true: post the triage comment on each issue; false: review mode — store the would-be comments under logs_dir/comments instead (nothing is posted, issues stay eligible)'
     required: false
     default: 'true'
-  # Claude Code
+  # Claude Code; on Vibe, ai-harnesses/vibe/run.sh translates the same rules into the Vibe tool policy.
   claude_code_allowed_tools:
-    description: 'Claude Code --allowedTools value for the agent: the tool rules of the triage, in the rule syntax of Claude Code (analysis-only: no Edit/Write/push surface)'
+    description: 'The tool rules of the triage, in the rule syntax of Claude Code (analysis-only: no Edit/push surface): the --allowedTools value on Claude Code, translated into the tool policy of Vibe on Vibe'
     required: false
     default: 'Read,Write,Grep,Glob,Skill,TodoWrite,WebFetch,Bash(tools/gh-wrapper/bin/gh-wrapper issue view *),Bash(gh-wrapper issue view *),Bash(tools/gh-wrapper/bin/gh-wrapper issue comment *),Bash(gh-wrapper issue comment *),Bash(tools/gh-wrapper/bin/gh-wrapper run view *),Bash(gh-wrapper run view *),Bash(tools/gh-wrapper/bin/gh-wrapper run list *),Bash(gh-wrapper run list *),Bash(tools/gh-wrapper/bin/gh-wrapper run download *),Bash(gh-wrapper run download *),Bash(tools/gh-wrapper/bin/gh-wrapper api *),Bash(gh-wrapper api *),Bash(tools/jahia-ci-triage/bin/jahia-ci-triage *),Bash(jahia-ci-triage *),Bash(curl *),Bash(wget *),Bash(unzip *),Bash(ls *),Bash(cat *),Bash(head *),Bash(tail *),Bash(echo *),Bash(mkdir *),Bash(python3 *)'
 
@@ -37,10 +37,17 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    # The duty drives the Claude Code CLI itself, so a job set up with another harness stops here.
-    - name: Refuse a harness this duty does not run yet
+    # Claude Code runs through the CLI call of the run step below; any other harness runs through
+    # the phase scripts of ai-harnesses/<harness>, the contract of ai-harnesses/README.md.
+    - name: Resolve the agent harness
+      id: harness
       shell: bash
-      run: bash "$GITHUB_ACTION_PATH/../ai-harnesses/require.sh" ai-incident-triage claude-code
+      run: |
+        HARNESS="${AGENT_HARNESS:-claude-code}"
+        DIR=$(bash "$GITHUB_ACTION_PATH/../ai-harnesses/resolve.sh" "$HARNESS")
+        echo "Agent harness: $HARNESS ($DIR)"
+        echo "name=$HARNESS" >> "$GITHUB_OUTPUT"
+        echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
     - name: Prepare per-issue prompts and the log directory
       id: prep
@@ -50,20 +57,28 @@ runs:
         MARKER: ${{ inputs.marker }}
         POST_COMMENTS: ${{ inputs.post_comments }}
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        # build-prompts.py writes the prompt of this harness.
+        AGENT_HARNESS: ${{ steps.harness.outputs.name }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
         export PATH="$HOME/.local/bin:$PATH"
-        AGENT="Claude Code $(claude --version 2>/dev/null | head -1 || echo '(version unknown)')"
-        # Name the model that answers, not the alias we asked for: the alias is ours, the
-        # deployment behind it is the gateway's, and only the latter tells a reader of the
-        # comment which model wrote it. An unset alias variable means the CLI sends the alias
-        # through untranslated, so the alias is then the honest answer.
-        case "$AGENT_MODEL" in
-          opus)   MODEL_LABEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-$AGENT_MODEL}" ;;
-          sonnet) MODEL_LABEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-$AGENT_MODEL}" ;;
-          haiku)  MODEL_LABEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-$AGENT_MODEL}" ;;
-          *)      MODEL_LABEL="$AGENT_MODEL" ;;
-        esac
+        if [ "$AGENT_HARNESS" = "claude-code" ]; then
+          AGENT="Claude Code $(claude --version 2>/dev/null | head -1 || echo '(version unknown)')"
+          # Name the model that answers, not the alias we asked for: the alias is ours, the
+          # deployment behind it is the gateway's, and only the latter tells a reader of the
+          # comment which model wrote it. An unset alias variable means the CLI sends the alias
+          # through untranslated, so the alias is then the honest answer.
+          case "$AGENT_MODEL" in
+            opus)   MODEL_LABEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-$AGENT_MODEL}" ;;
+            sonnet) MODEL_LABEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-$AGENT_MODEL}" ;;
+            haiku)  MODEL_LABEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-$AGENT_MODEL}" ;;
+            *)      MODEL_LABEL="$AGENT_MODEL" ;;
+          esac
+        else
+          # ai-agent-setup exports the version that the CLI of every harness prints, such as "vibe 3.2.4".
+          AGENT="${AGENT_CLI_VERSION:-$AGENT_HARNESS}"
+          MODEL_LABEL="$AGENT_MODEL"
+        fi
         [ -n "$MODEL_LABEL" ] && AGENT="$AGENT · model: $MODEL_LABEL"
         export AGENT
         LOG_DIR="$RUNNER_TEMP/triage-logs"
@@ -84,6 +99,8 @@ runs:
         # agent acts for real; review mode stays strictly observational.
         ALLOWED_TOOLS: ${{ inputs.post_comments == 'true' && format('{0},Bash(tools/gh-wrapper/bin/gh-wrapper run rerun *),Bash(gh-wrapper run rerun *)', inputs.claude_code_allowed_tools) || inputs.claude_code_allowed_tools }}
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        AGENT_HARNESS: ${{ steps.harness.outputs.name }}
+        HARNESS_DIR: ${{ steps.harness.outputs.dir }}
         LOG_DIR: ${{ steps.prep.outputs.logs_dir }}
         ISSUE_KEYS: ${{ steps.prep.outputs.issue_keys }}
       run: |
@@ -102,25 +119,57 @@ runs:
         echo "::endgroup::"
         STREAM_FILE="$LOG_DIR/triage.stream.jsonl"
         EXIT_CODE=0
-        # --model rather than ANTHROPIC_MODEL: the flag is scoped to this one invocation, so a
-        # job that later runs another agent does not silently inherit this duty's choice.
-        MODEL_FLAG=""
-        [ -n "$AGENT_MODEL" ] && MODEL_FLAG="--model $AGENT_MODEL"
-        # --add-dir: the log dir lives outside the cortex working directory, and Claude Code
-        # refuses writes outside its sanctioned directories (review-mode comment files land there).
-        claude -p "$(cat "$LOG_DIR/triage.prompt.md")" \
-          --allowedTools "$ALLOWED_TOOLS" \
-          --add-dir "$LOG_DIR" \
-          --permission-mode dontAsk \
-          --output-format stream-json \
-          --verbose $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
-          > "$STREAM_FILE" 2> "$LOG_DIR/triage.stderr.log" || EXIT_CODE=$?
-        # ai-agent-setup sets CORTEX_MASK_MOD_DIR. The init event lists a mod of --plugin-dir as
-        # <name>@inline once Claude Code loads it, and the anchor reads that event alone, because
-        # a tool input of the model can contain the same text.
-        if ! grep -m1 '^{"type":"system","subtype":"init"' "$STREAM_FILE" 2>/dev/null \
-            | grep -q '"source":"cortex-secret-mask@inline"'; then
-          echo "::warning title=No secret mask::the init event of the stream names no cortex-secret-mask, so the session ran with no mask or died before its init event"
+        if [ "$AGENT_HARNESS" = "claude-code" ]; then
+          # --model rather than ANTHROPIC_MODEL: the flag is scoped to this one invocation, so a
+          # job that later runs another agent does not silently inherit this duty's choice.
+          MODEL_FLAG=""
+          [ -n "$AGENT_MODEL" ] && MODEL_FLAG="--model $AGENT_MODEL"
+          # --add-dir: the log dir lives outside the cortex working directory, and Claude Code
+          # refuses writes outside its sanctioned directories (review-mode comment files land there).
+          claude -p "$(cat "$LOG_DIR/triage.prompt.md")" \
+            --allowedTools "$ALLOWED_TOOLS" \
+            --add-dir "$LOG_DIR" \
+            --permission-mode dontAsk \
+            --output-format stream-json \
+            --verbose $MODEL_FLAG ${CORTEX_MASK_MOD_DIR:+--plugin-dir "$CORTEX_MASK_MOD_DIR"} \
+            > "$STREAM_FILE" 2> "$LOG_DIR/triage.stderr.log" || EXIT_CODE=$?
+          # ai-agent-setup sets CORTEX_MASK_MOD_DIR. The init event lists a mod of --plugin-dir as
+          # <name>@inline once Claude Code loads it, and the anchor reads that event alone, because
+          # a tool input of the model can contain the same text.
+          if ! grep -m1 '^{"type":"system","subtype":"init"' "$STREAM_FILE" 2>/dev/null \
+              | grep -q '"source":"cortex-secret-mask@inline"'; then
+            echo "::warning title=No secret mask::the init event of the stream names no cortex-secret-mask, so the session ran with no mask or died before its init event"
+          fi
+        else
+          # Every other harness runs one session through its phase scripts, as ai-agent-run does:
+          # its run.sh translates the tool rules of Claude Code into its own policy, adds the log
+          # directory to the directories it may write, and execs the CLI, so the exit code stays ours.
+          export PROMPT_FILE="$LOG_DIR/triage.prompt.md"
+          export INPUT_CLAUDE_CODE_ALLOWED_TOOLS="$ALLOWED_TOOLS"
+          # One job-log line per stream event, through the filter of the harness; a filter that
+          # fails, or a runner with no jq, consumes the pipe in silence so tee keeps the stream whole.
+          progress() {
+            if [ -f "$HARNESS_DIR/progress.jq" ] && command -v jq >/dev/null 2>&1; then
+              jq -Rr --unbuffered -f "$HARNESS_DIR/progress.jq" || cat > /dev/null
+            else
+              echo "::notice title=No progress lines::jq or the progress filter of the harness is missing, so the job log stays quiet; the full stream still lands in the logs artifact"
+              cat > /dev/null
+            fi
+          }
+          echo "--- Agent progress (event · detail), live ---"
+          # set +e / PIPESTATUS: the pipeline must report the agent's exit code, not the narrator's.
+          # fd 3 is the job log for the notices of the harness phases.
+          set +e
+          exec 3>&1
+          bash "$HARNESS_DIR/run.sh" 2> "$LOG_DIR/triage.stderr.log" \
+            | tee "$STREAM_FILE" \
+            | progress
+          EXIT_CODE=${PIPESTATUS[0]}
+          exec 3>&-
+          set -e
+          if [ -f "$HARNESS_DIR/after-run.sh" ]; then
+            bash "$HARNESS_DIR/after-run.sh" || echo "::warning::the after-run phase of the harness exited $?"
+          fi
         fi
         python3 "$GITHUB_ACTION_PATH/src/summarize-run.py" "$STREAM_FILE" "all issues" "$EXIT_CODE"
         if [ "$EXIT_CODE" -ne 0 ]; then
