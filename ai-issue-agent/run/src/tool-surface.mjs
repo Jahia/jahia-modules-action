@@ -45,6 +45,8 @@ export const renderToolSurface = (allowedTools, disallowedTools) => {
     '',
     '- A cortex tool runs by its command name, such as `gh-wrapper` or `jahia-pr`. The list',
     '  also names its old path, `tools/<tool>/bin/<tool>`, which a cortex skill may name: run the name.',
+    '  cortex renames `jahia-pr` to `cortex-pr`, which has no old path. The list allows both names:',
+    '  run the one that the cortex skills name.',
     '- cortex routes every `gh` write through `gh-wrapper`, and the list',
     '  above carries the reads under both gh spellings but the writes under the wrapper alone:',
     '  `issue comment`, `issue edit`, `issue create`, `project item-add`, `project item-edit`,',
@@ -56,7 +58,7 @@ export const renderToolSurface = (allowedTools, disallowedTools) => {
     '  `diff`, `show` and `status`, and for one write, the push',
     '  `git -C sources/<name>@<slug> push -u origin <branch>`, never with force.',
     '  A range with `..` is refused, so read your change with `diff --merge-base origin/<base>`.',
-    '  `jahia-pr` makes the commit, and you run the push, the',
+    '  `jahia-pr` or `cortex-pr` makes the commit, and you run the push, the',
     '  `pr create` and the `api` PATCH yourself, as the cortex skills state.',
   )
   return lines.join('\n')
