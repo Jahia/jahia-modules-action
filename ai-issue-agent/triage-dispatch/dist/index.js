@@ -30525,6 +30525,7 @@ const run = async () => {
             cwd: cortexPath,
             // Cortex's launch refuses to build a session while CORTEX_HARNESS names no implementation,
             // and the triage session is always Claude Code, whatever harness the repo runs.
+            // Temporary: drop the override once cortex supports several harnesses.
             env: { ...process.env, CORTEX_HARNESS: 'claude-code' },
             // The tool holds the budget. This is the second line, a little above it.
             timeoutMs: (budgetSeconds + 30) * 1000,
