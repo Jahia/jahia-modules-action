@@ -198,7 +198,7 @@ surface += [
     '  path, and the Edit tool itself is denied, so a fix of the review file writes the whole',
     '  file again.',
     '  `python3 -m json.tool` runs on the review file, in the one form that the list names.',
-    '- cortex routes every `gh` write through `tools/gh-wrapper/bin/gh-wrapper`. You make no',
+    '- cortex routes every `gh` write through `gh-wrapper`. You make no',
     '  write, and the list above carries the reads under both spellings, so either route',
     '  works. Use the one the list names; never retry a denied call through the other.',
     '- cortex denies `cd`, and it is not on the list above, so a directory is reached by',

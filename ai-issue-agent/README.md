@@ -306,9 +306,11 @@ comment: `--delete-last` is denied. The skill edits the task comment by its id, 
 
 A pull request opens as a **draft**, and merging stays human-gated. Raw `gh pr create` stays
 denied. Cortex's `tools/jahia-pr` commits the changes of a worktree under a
-Conventional-Commit title. The Cortex skill then runs three writes itself, from the root of
+Conventional-Commit title. The Cortex skill also runs these writes itself, from the root of
 the Cortex checkout:
 
+- `git -C sources/<name>@<slug> add <path>`, which stages a new file before `jahia-pr` commits
+  it, because `jahia-pr submit` refuses an untracked file.
 - `git -C sources/<name>@<slug> push -u origin <branch>`, never with force.
 - `gh-wrapper pr create --draft`. The `PreToolUse` hooks of Cortex run in this session, as in
   any Cortex session, and one of them refuses a `gh-wrapper pr create` with no `--draft`.
@@ -330,7 +332,8 @@ of the push, of the three reads and of the PATCH therefore take the values that 
   program.
 - `git -C * * diff`, `git -C * * show` and `git -C * * status`, each in its bare form and with
   ` *`, deny any word between the path and a read. The `*` of the path would otherwise take a
-  whole command, such as `push diff <branch>` or `remote add diff <url>`.
+  whole command, such as `push diff <branch>` or `remote add diff <url>`. `git -C * * add *`
+  closes the staging write the same way.
 - `git * --output*` denies the option that writes the output of a git command to a file at any
   path.
 - `git -C * push * -*`, `git -C * push * +*` and `git -C * push *:**` deny an option, a forced

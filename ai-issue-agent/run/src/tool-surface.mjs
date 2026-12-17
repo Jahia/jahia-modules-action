@@ -43,7 +43,7 @@ export const renderToolSurface = (allowedTools, disallowedTools) => {
     'Two consequences of working from inside the cortex harness, whose CLAUDE.md you have',
     'also been given. On these two points THIS section wins — it is what the CLI enforces:',
     '',
-    '- cortex routes every `gh` write through `tools/gh-wrapper/bin/gh-wrapper`, and the list',
+    '- cortex routes every `gh` write through `gh-wrapper`, and the list',
     '  above carries the reads under both gh spellings but the writes under the wrapper alone:',
     '  `issue comment`, `issue edit`, `issue create`, `project item-add`, `project item-edit`,',
     '  `pr create` (always with `--draft`), `pr edit`,',

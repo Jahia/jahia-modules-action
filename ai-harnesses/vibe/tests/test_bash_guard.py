@@ -61,11 +61,13 @@ class IssueAgentDefaults(unittest.TestCase):
             "ls",
             "git log --oneline -5 && git status",
             "tools/jahia-issue-agent/bin/jahia-issue-agent open --repo Jahia/sandbox --issue 756 --body-file scratchpad/a.md",
-            "tools/gh-wrapper/bin/gh-wrapper issue comment 756 --repo Jahia/sandbox --body-file scratchpad/a.md",
-            "tools/gh-wrapper/bin/gh-wrapper api --silent -X PATCH repos/Jahia/sandbox/issues/comments/12 -F body=@scratchpad/a.md",
+            "gh-wrapper issue comment 756 --repo Jahia/sandbox --body-file scratchpad/a.md",
+            "gh-wrapper api --silent -X PATCH repos/Jahia/sandbox/issues/comments/12 -F body=@scratchpad/a.md",
             "git -C sources/foo@bar push -u origin feat/x",
+            "git -C sources/foo@bar add ai-checks/vibe.md",
             "git -C sources/foo@bar diff",
             "git branch --show-current",
+            "cortex-sources acquire sandbox docs/x --issue Jahia/sandbox#758",
         ):
             self.assertIsNone(self.refused(command), command)
 
@@ -76,12 +78,14 @@ class IssueAgentDefaults(unittest.TestCase):
             "git -C sources/foo@bar push -u origin feat/x --force",
             "git -C sources/foo@bar push -u origin main:refs/heads/x",
             "git -C sources/../x@y push -u origin b",
+            "git -C sources/foo@bar -c core.hooksPath=x add y",
+            "git -C sources/foo@bar remote add y",
             "git log --output=/tmp/x",
             "ls && gh pr merge 3",
             "FOO=1 gh api repos/x",
             "timeout 5 gh api repos/x",
-            "tools/gh-wrapper/bin/gh-wrapper issue comment 1 --delete-last",
-            "tools/gh-wrapper/bin/gh-wrapper api --silent -X PATCH repos/a/issues/comments/1 -F body=@x -X DELETE",
+            "gh-wrapper issue comment 1 --delete-last",
+            "gh-wrapper api --silent -X PATCH repos/a/issues/comments/1 -F body=@x -X DELETE",
             "git remote set-url origin x",
             "echo $(gh api user)",
         ):
@@ -90,7 +94,7 @@ class IssueAgentDefaults(unittest.TestCase):
     def test_a_widened_prefix_is_narrowed_back(self):
         self.assertIsNotNone(self.refused("git -C sources/foo@bar log"))
         self.assertIsNotNone(self.refused("git branch --show-current --foo"))
-        self.assertIsNotNone(self.refused("tools/gh-wrapper/bin/gh-wrapper api --silent -X PATCH repos/a/pulls/1"))
+        self.assertIsNotNone(self.refused("gh-wrapper api --silent -X PATCH repos/a/pulls/1"))
 
     def test_a_command_outside_every_rule_is_left_to_vibe(self):
         self.assertIsNone(self.refused("pwd"))

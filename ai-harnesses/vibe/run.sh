@@ -72,4 +72,15 @@ fi
 # --model rather than active_model: scoped to this invocation; the template's active model, the
 # one of the job's complexity tier, answers when the caller names none.
 [ -n "${AGENT_MODEL:-}" ] && ARGS+=(--model "$AGENT_MODEL")
+
+# The cortex session of the run. cortex implements the claude-code harness alone, and its tools
+# that hold a worktree, such as cortex-sources acquire and jahia-pr, need a session id and a
+# harness. These are the variables that cortex's .claude/settings.json gives a Claude Code
+# session, and the session directory its SessionStart hook creates. exec keeps the PID.
+export CORTEX_HARNESS=claude-code
+export CORTEX_SESSION_VARIABLE=CORTEX_VIBE_SESSION_ID
+export CORTEX_VIBE_SESSION_ID="vibe-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$"
+export CORTEX_PROCESS_VARIABLE=CORTEX_VIBE_PID
+export CORTEX_VIBE_PID=$$
+mkdir -p "local/sessions/$CORTEX_VIBE_SESSION_ID"
 exec vibe "${ARGS[@]}"

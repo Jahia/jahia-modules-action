@@ -243,7 +243,7 @@ The system prompt that states the tool surface is rendered by `src/build-prompt.
 `claude_code_allowed_tools`/`claude_code_disallowed_tools` strings passed to the CLI, so the agent is told what it
 may run and the two cannot drift apart. That matters because the agent works from inside
 cortex, whose `CLAUDE.md` mandates routes the allowlist has to agree with: each read is
-allowed under both spellings (`gh pr view` and `tools/gh-wrapper/bin/gh-wrapper pr view`),
+allowed under both spellings (`gh pr view` and `gh-wrapper pr view`),
 and each write is denied under all of them (`git push`, `git -C <dir> push`, `gh pr comment`,
 `gh-wrapper pr comment`) — a permission rule matches one command prefix, so a write left
 unnamed in one spelling stays reachable through it.

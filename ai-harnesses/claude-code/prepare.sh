@@ -67,6 +67,8 @@ install_mise() {
   echo "::group::mise run libraries — the tools' Python libraries into the venv"
   mise run libraries
   echo "::endgroup::"
+  # The uv tools of cortex, such as gh-wrapper and cortex-sources, are console scripts of that venv.
+  mise exec -- python3 -c 'import os, sys; print(os.path.join(sys.prefix, "bin"))' >> "$GITHUB_PATH"
 }
 
 prepare_secret_mask() {
