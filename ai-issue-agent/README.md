@@ -311,6 +311,7 @@ of the tool. For example, `gh-wrapper pr merge` has the twin
 `tools/gh-wrapper/bin/gh-wrapper pr merge`.
 The old path is the layout of a cortex older than `v0.9.0`, and of the `jahia-*` tools until they
 move to the uv workspace. [`ai-agent-setup`](../ai-agent-setup) puts each command on the `PATH`.
+`cortex-pr` has no twin, because no cortex has the path `tools/cortex-pr/bin/cortex-pr`.
 
 A person may ask the agent for a new issue, or for a place on a board. The agent runs `gh-wrapper issue create`, which keeps the duplicate check, then `gh-wrapper project item-add` and `project item-edit`. It never answers such a request with a draft for a person to paste.
 
@@ -329,9 +330,11 @@ comment: `--delete-last` is denied. The skill edits the task comment by its id, 
 `api` PATCH below, so an edit never reaches another comment of the account.
 
 A pull request opens as a **draft**, and merging stays human-gated. Raw `gh pr create` stays
-denied. Cortex's `tools/jahia-pr` commits the changes of a worktree under a
-Conventional-Commit title. The Cortex skill also runs these writes itself, from the root of
-the Cortex checkout:
+denied. The Cortex tool `jahia-pr` commits the changes of a worktree under a
+Conventional-Commit title. Cortex renames that tool `cortex-pr`. The allow list carries both
+names until the rename merges in Cortex and a later pull request removes `jahia-pr`, as
+[#586](https://github.com/Jahia/jahia-modules-action/issues/586) states. The Cortex skill also
+runs these writes itself, from the root of the Cortex checkout:
 
 - `git -C sources/<name>@<slug> add <path>`, which stages a new file before `jahia-pr` commits
   it, because `jahia-pr submit` refuses an untracked file.
