@@ -85,6 +85,8 @@ is lost — that directory is uploaded as the workflow run's artifact. Whenever 
 goes beyond reading — you run tests, start a container, build something, download logs —
 capture each resource's evidence there as you go, not at the end.
 
+__COLLECT_NOTE__
+
 ## Hard limits
 
 - Write to the issue of this session alone, and only through the commands the

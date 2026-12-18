@@ -271,6 +271,17 @@ The first version dispatches in the repository of the thread. A decision may nam
 execution repository, and the summary logs it, but nothing runs there until the commenter's write
 access to it is checked.
 
+## Captures in the task comment
+
+The session stores its evidence, such as screenshots and videos, under `collected/` of the logs
+directory, which the caller uploads to the Jahia QA server at `jahia_artifacts_url`. The prompt
+gives the agent the address of a collected file there
+(`<jahia_artifacts_url>issue-agent-logs/collected/<path>`), so the task comment links the most
+relevant capture first, then each other one with what it shows, and a person never searches the
+artifacts. The QA server is on the Jahia VPN, which GitHub cannot reach, so the comment holds
+links and no inline image. Without `jahia_artifacts_url`, the comment names each file by its
+path ([`src/collect-note.mjs`](run/src/collect-note.mjs)).
+
 ## Steering and STOP
 
 A fresh comment mentioning the agent while a session runs is a **steering instruction**: the
