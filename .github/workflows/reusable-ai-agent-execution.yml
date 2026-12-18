@@ -206,6 +206,8 @@ jobs:
           gpg_key: ${{ secrets.AI_AGENT_GPG_KEY }}
           gpg_key_id: ${{ secrets.AI_AGENT_GPG_KEY_ID }}
           gpg_key_passphrase: ${{ secrets.AI_AGENT_GPG_KEY_PASSPHRASE }}
+          ghcr_token: ${{ secrets.AI_AGENT_GITHUB_PACKAGES_READ_TOKEN }}
+          jahia_license: ${{ secrets.JAHIA_LICENSE_8X_FULL }}
           cortex_path: ${{ steps.setup.outputs.cortex_path }}
           model: ${{ needs.plan.outputs.model }}
           vibe_tool_permissions: ${{ inputs.vibe_tool_permissions }}

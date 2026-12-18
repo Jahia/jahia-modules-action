@@ -39,6 +39,18 @@ inputs:
     description: 'Passphrase of the GPG key in gpg_key: the AI_AGENT_GPG_KEY_PASSPHRASE organization secret. Only the signing step reads it. That step unlocks the key in gpg-agent for the whole job, so the environment of the agent session never holds the passphrase.'
     required: false
     default: ''
+  ghcr_username:
+    description: 'GitHub user of ghcr_token: the account the token belongs to.'
+    required: false
+    default: 'jahia-ai'
+  ghcr_token:
+    description: 'Read-only token that pulls the private Jahia images of ghcr.io, such as ghcr.io/jahia/jahia-ee-dev:8-SNAPSHOT, the default image of a cortex Jahia lab: the AI_AGENT_GITHUB_PACKAGES_READ_TOKEN organization secret. A step before the session logs docker in with it, so the environment of the session never holds it, but the docker configuration of the runner does. Empty leaves the session the public images of Docker Hub alone.'
+    required: false
+    default: ''
+  jahia_license:
+    description: 'Jahia license encoded in base64: the JAHIA_LICENSE_8X_FULL organization secret, a license valid 24 hours. A step before the session writes it to local/jahia-license.xml in the cortex checkout and exports JAHIA_LICENSE_FILE, which the Jahia labs of cortex read. Empty leaves a lab on the free license of its image.'
+    required: false
+    default: ''
   model:
     description: 'Escape hatch: one model name, passed to the CLI as --model verbatim. Empty (the normal case) runs the model of the job''s complexity tier, which ai-agent-setup resolved from models_config into the AGENT_MODEL environment variable. An issue agent reasons over an open-ended brief: the caller names its tier.'
     required: false
@@ -185,6 +197,35 @@ runs:
         fi
         git config --global user.signingkey "$GPG_KEY_ID"
         git config --global commit.gpgsign true
+
+    # A reproduction starts a cortex Jahia lab, whose default image is private on ghcr.io and
+    # whose EE features need a license. Both are given here, before the session, so the agent
+    # never holds a secret in its environment and never has to look for one.
+    - name: Give the session the Jahia images and license
+      shell: bash
+      working-directory: ${{ inputs.cortex_path }}
+      env:
+        GHCR_USERNAME: ${{ inputs.ghcr_username }}
+        GHCR_TOKEN: ${{ inputs.ghcr_token }}
+        JAHIA_LICENSE: ${{ inputs.jahia_license }}
+      run: |
+        if [ -z "$GHCR_TOKEN" ]; then
+          echo "::notice title=No ghcr.io credential::ghcr_token is empty, so a lab of the session runs a public image of Docker Hub alone. Share the AI_AGENT_GITHUB_PACKAGES_READ_TOKEN organization secret with this repository."
+        elif ! printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin > /dev/null; then
+          echo "::warning title=ghcr.io login failed::docker refused ghcr_token for $GHCR_USERNAME, so a lab of the session runs a public image of Docker Hub alone."
+        fi
+        if [ -z "$JAHIA_LICENSE" ]; then
+          echo "::notice title=No Jahia license::jahia_license is empty, so a lab of the session runs on the free license of its image."
+          exit 0
+        fi
+        mkdir -p local
+        if ! printf '%s' "$JAHIA_LICENSE" | base64 --decode > local/jahia-license.xml; then
+          rm -f local/jahia-license.xml
+          echo "::warning title=Unusable Jahia license::jahia_license is not base64, so a lab of the session runs on the free license of its image."
+          exit 0
+        fi
+        # Relative to the cortex checkout, as the Jahia labs of cortex read it.
+        echo "JAHIA_LICENSE_FILE=local/jahia-license.xml" >> "$GITHUB_ENV"
 
     # Fetch the issue BEFORE the agent starts, not through it: every fetch the agent makes
     # costs a turn, and the ones its allowlist refuses cost far more — a headless agent
