@@ -276,8 +276,9 @@ access to it is checked.
 The session stores its evidence, such as screenshots and videos, under `collected/` of the logs
 directory. The task comment shows it, so a person never searches the artifacts:
 
-- The five most relevant captures are attached to the task comment, with
-  `jahia-issue-agent close --attach`, and GitHub shows them inline.
+- The five most relevant captures are attached to the task comment as soon as the agent has them,
+  with `--attach` on the `jahia-issue-agent` command that writes the comment, and GitHub shows them
+  inline.
 - The other captures are links. The caller uploads the logs directory to the Jahia QA server at
   `jahia_artifacts_url`, and the prompt gives the agent the address of a collected file there
   (`<jahia_artifacts_url>issue-agent-logs/collected/<path>`). The QA server is on the Jahia VPN,

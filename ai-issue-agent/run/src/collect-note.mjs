@@ -6,7 +6,8 @@ export function collectNote(artifactsUrl) {
   const intro =
     'When the request asks for screenshots, videos or other evidence, show it in the task comment, ' +
     'as the Evidence section of the task comment layout states: attach the five most relevant ' +
-    'captures with `jahia-issue-agent close --attach <file>`, and link the others.'
+    'captures to the task comment as soon as you have them, with `--attach <file>` on the ' +
+    '`jahia-issue-agent` command that writes it, and link the others.'
   if (!artifactsUrl) {
     return `${intro} No address publishes the other files: name each one by its path under \`collected/\`.`
   }

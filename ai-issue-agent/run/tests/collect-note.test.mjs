@@ -15,7 +15,7 @@ test('a URL without its trailing slash gives the same address', () => {
 
 test('the note asks to attach the five most relevant captures', () => {
   assert.match(collectNote(URL), /attach the five most relevant/)
-  assert.match(collectNote(URL), /close --attach <file>/)
+  assert.match(collectNote(URL), /`--attach <file>` on the\s+`jahia-issue-agent` command/)
 })
 
 test('the note links the other captures, never as an image', () => {
@@ -26,6 +26,6 @@ test('the note links the other captures, never as an image', () => {
 test('with no address, the note names each capture by its path', () => {
   const note = collectNote('')
   assert.match(note, /name each one by its path under `collected\/`/)
-  assert.match(note, /close --attach <file>/)
+  assert.match(note, /`--attach <file>` on the\s+`jahia-issue-agent` command/)
   assert.doesNotMatch(note, /qa\.jahia\.com/)
 })
