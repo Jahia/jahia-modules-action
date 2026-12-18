@@ -276,12 +276,12 @@ access to it is checked.
 The session stores its evidence, such as screenshots and videos, under `collected/` of the logs
 directory. The task comment shows it, so a person never searches the artifacts:
 
-- The five most relevant captures are attached to the task comment as soon as the agent has them,
-  with `--attach` on the `jahia-issue-agent` command that writes the comment, and GitHub shows them
-  inline.
-- The other captures are links. The caller uploads the logs directory to the Jahia QA server at
-  `jahia_artifacts_url`, and the prompt gives the agent the address of a collected file there
-  (`<jahia_artifacts_url>issue-agent-logs/collected/<path>`). The QA server is on the Jahia VPN,
+- Three captures at most, one when it says it all, are attached to the task comment as soon as the
+  agent has them, with `--attach` on the `jahia-issue-agent` command that writes the comment, and
+  GitHub shows them inline.
+- Any other relevant capture is a link, in a collapsed section. The caller uploads the logs
+  directory to the Jahia QA server at `jahia_artifacts_url`, and the prompt gives the agent the
+  address of a collected file there (`<jahia_artifacts_url>issue-agent-logs/collected/<path>`). The QA server is on the Jahia VPN,
   which GitHub cannot reach, so these stay links. Without `jahia_artifacts_url`, the comment names
   each file by its path ([`src/collect-note.mjs`](run/src/collect-note.mjs)).
 - When the task comment is no longer the agent's newest comment, the agent posts it again with the

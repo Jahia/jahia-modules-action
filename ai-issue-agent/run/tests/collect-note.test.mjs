@@ -13,8 +13,9 @@ test('a URL without its trailing slash gives the same address', () => {
   assert.equal(collectNote(URL.slice(0, -1)), collectNote(URL))
 })
 
-test('the note asks to attach the five most relevant captures', () => {
-  assert.match(collectNote(URL), /attach the five most relevant/)
+test('the note asks to show three captures at most, the others collapsed', () => {
+  assert.match(collectNote(URL), /three captures at most/)
+  assert.match(collectNote(URL), /in a collapsed section/)
   assert.match(collectNote(URL), /`--attach <file>` on the\s+`jahia-issue-agent` command/)
 })
 
