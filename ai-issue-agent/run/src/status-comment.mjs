@@ -162,6 +162,12 @@ async function updateComment() {
   // Re-fetch on every tick: the agent edits this comment in place, so a body kept from the
   // last tick would overwrite the agent's own progress.
   const current = await request(commentUrl)
+  // A repost that attaches files moves the task comment, and leaves a pointer without the marker.
+  if (!(current.body ?? '').includes(taskMarker)) {
+    log('the task comment moved: looking for it again')
+    commentUrl = ''
+    return
+  }
   await request(commentUrl, {
     method: 'PATCH',
     body: JSON.stringify({ body: withProgress(current.body ?? '', stats) }),

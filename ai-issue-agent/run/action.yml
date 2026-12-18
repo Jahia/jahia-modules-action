@@ -243,6 +243,7 @@ runs:
         AGENT_LOGIN: ${{ inputs.agent_login }}
         SESSION_INDEX: ${{ inputs.session_index }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        JAHIA_ARTIFACTS_URL: ${{ inputs.jahia_artifacts_url }}
         ALLOWED_TOOLS: ${{ inputs.claude_code_allowed_tools }}
         DISALLOWED_TOOLS: ${{ inputs.claude_code_disallowed_tools }}
       with:
@@ -258,6 +259,7 @@ runs:
           const { prefetchIssue } = await import(`${src}/prefetch-issue.mjs`)
           const { renderToolSurface } = await import(`${src}/tool-surface.mjs`)
           const { buildPrompt } = await import(`${src}/build-prompt.mjs`)
+          const { collectNote } = await import(`${src}/collect-note.mjs`)
           const { selfAssignWhenUnassigned } = await import(`${src}/self-assign.mjs`)
           // Best-effort: ownership must not cost the session. A pull request has an author who
           // owns it, so the agent never assigns itself there.
@@ -295,6 +297,7 @@ runs:
                 : 'This is an issue.',
               CONTEXT_DIR: `${logDir}/context`,
               COLLECT_DIR: `${logDir}/collected`,
+              COLLECT_NOTE: collectNote(process.env.JAHIA_ARTIFACTS_URL),
               TOOL_SURFACE: renderToolSurface(process.env.ALLOWED_TOOLS, process.env.DISALLOWED_TOOLS),
               AGENT: process.env.AGENT_LABEL,
               AGENT_LOGIN: process.env.AGENT_LOGIN,
