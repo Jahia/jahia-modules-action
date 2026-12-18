@@ -47,6 +47,10 @@ inputs:
     description: 'Read-only token that pulls the private Jahia images of ghcr.io, such as ghcr.io/jahia/jahia-ee-dev:8-SNAPSHOT, the default image of a cortex Jahia lab: the AI_AGENT_GITHUB_PACKAGES_READ_TOKEN organization secret. A step before the session logs docker in with it, so the environment of the session never holds it, but the docker configuration of the runner does. Empty leaves the session the public images of Docker Hub alone.'
     required: false
     default: ''
+  jahia_mem_limit:
+    description: 'Memory limit of each Jahia node of a cortex lab the session starts, exported as JAHIA_MEM_LIMIT. The 4g default of cortex is too small for a demo site import, such as Digitall, which the 3g heap and the JVM overhead push past it.'
+    required: false
+    default: '6g'
   jahia_license:
     description: 'Jahia license encoded in base64: the JAHIA_LICENSE_8X_FULL organization secret, a license valid 24 hours. A step before the session writes it to local/jahia-license.xml in the cortex checkout and exports JAHIA_LICENSE_FILE, which the Jahia labs of cortex read. Empty leaves a lab on the free license of its image.'
     required: false
@@ -201,14 +205,17 @@ runs:
     # A reproduction starts a cortex Jahia lab, whose default image is private on ghcr.io and
     # whose EE features need a license. Both are given here, before the session, so the agent
     # never holds a secret in its environment and never has to look for one.
-    - name: Give the session the Jahia images and license
+    - name: Give the session the Jahia images, license and memory
       shell: bash
       working-directory: ${{ inputs.cortex_path }}
       env:
         GHCR_USERNAME: ${{ inputs.ghcr_username }}
         GHCR_TOKEN: ${{ inputs.ghcr_token }}
         JAHIA_LICENSE: ${{ inputs.jahia_license }}
+        JAHIA_MEM_LIMIT: ${{ inputs.jahia_mem_limit }}
       run: |
+        # A lab takes the key from the environment when it is created.
+        [ -z "$JAHIA_MEM_LIMIT" ] || echo "JAHIA_MEM_LIMIT=$JAHIA_MEM_LIMIT" >> "$GITHUB_ENV"
         if [ -z "$GHCR_TOKEN" ]; then
           echo "::notice title=No ghcr.io credential::ghcr_token is empty, so a lab of the session runs a public image of Docker Hub alone. Share the AI_AGENT_GITHUB_PACKAGES_READ_TOKEN organization secret with this repository."
         elif ! printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin > /dev/null; then

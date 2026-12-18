@@ -35,7 +35,9 @@ Cortex harness.
   cortex Jahia lab starts on the default `jahia-ee-dev` image with the license. The environment
   of the session holds neither secret, but the docker configuration of the runner holds the
   token and the agent can read it. Without them, a lab runs a public image of Docker Hub on its
-  free license.
+  free license. The same step exports `JAHIA_MEM_LIMIT` (the `jahia_mem_limit` input, `6g` by
+  default), because the 4g default of a cortex lab runs out of memory during the import of a
+  demo site.
 - Events: consumers forward every `issue_comment` event to `reusable-ai-request.yml`
   through the synced `delivery-ai-request.yml`; its gate filters cheaply, and this guard
   re-checks authoritatively.
