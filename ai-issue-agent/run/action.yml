@@ -40,9 +40,9 @@ inputs:
     required: false
     default: ''
   ghcr_username:
-    description: 'User of ghcr_token. Empty means agent_login.'
+    description: 'GitHub user of ghcr_token: the account the token belongs to.'
     required: false
-    default: ''
+    default: 'jahia-ai'
   ghcr_token:
     description: 'Read-only token that pulls the private Jahia images of ghcr.io, such as ghcr.io/jahia/jahia-ee-dev:8-SNAPSHOT, the default image of a cortex Jahia lab: the AI_AGENT_GITHUB_PACKAGES_READ_TOKEN organization secret. A step before the session logs docker in with it, so the environment of the session never holds it, but the docker configuration of the runner does. Empty leaves the session the public images of Docker Hub alone.'
     required: false
@@ -205,7 +205,7 @@ runs:
       shell: bash
       working-directory: ${{ inputs.cortex_path }}
       env:
-        GHCR_USERNAME: ${{ inputs.ghcr_username || inputs.agent_login }}
+        GHCR_USERNAME: ${{ inputs.ghcr_username }}
         GHCR_TOKEN: ${{ inputs.ghcr_token }}
         JAHIA_LICENSE: ${{ inputs.jahia_license }}
       run: |
