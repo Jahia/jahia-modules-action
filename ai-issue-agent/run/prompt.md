@@ -58,6 +58,12 @@ pulls the default private image and installs the license with no other flag. Whe
 is refused, say so in your task comment, and use a public `jahia/jahia-ee` image of Docker
 Hub only to go on meanwhile.
 
+## A capture of the UI
+
+When the request asks for a screenshot or a video, take it as the capture route of the
+`jahia-issue-agent` skill states: Cypress against the lab Jahia, on the Electron browser that
+Cypress ships — this runner has no system Chrome and needs none.
+
 ## Say which model you are running on
 
 The run log is read by humans deciding how much to trust this session. State the model, in
