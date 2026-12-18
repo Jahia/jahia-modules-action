@@ -67,6 +67,30 @@ class RunTest(unittest.TestCase):
     def check(self, pending):
         return f'echo x >> "$STUB_CHECKS"; [ "$(wc -l < "$STUB_CHECKS")" -le {pending} ]'
 
+    def run_home_config(self):
+        return next((self.tmp / "runner").glob("vibe-home-run.*/config.toml")).read_text()
+
+    def test_the_translated_tool_policy_lands_before_the_first_table_of_the_config(self):
+        template = Path(self.env["VIBE_HOME_TEMPLATE"])
+        (template / "config.toml").write_text('active_model = "a-model"\n\n[[models]]\nname = "a-model"\n')
+        result = self.run_script(INPUT_CLAUDE_CODE_DISALLOWED_TOOLS="WebFetch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = self.run_home_config()
+        self.assertLess(config.index('disabled_tools = ["web_fetch"]'), config.index("[[models]]"))
+
+    def test_a_vibe_tool_permissions_fragment_lands_before_the_first_table(self):
+        template = Path(self.env["VIBE_HOME_TEMPLATE"])
+        (template / "config.toml").write_text('active_model = "a-model"\n\n[[models]]\nname = "a-model"\n')
+        result = self.run_script(INPUT_VIBE_TOOL_PERMISSIONS='disabled_tools = ["web_fetch"]')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = self.run_home_config()
+        self.assertLess(config.index('disabled_tools = ["web_fetch"]'), config.index("[[models]]"))
+
+    def test_a_template_with_no_table_takes_the_policy_at_its_end(self):
+        result = self.run_script(INPUT_VIBE_TOOL_PERMISSIONS='disabled_tools = ["web_fetch"]')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('disabled_tools = ["web_fetch"]', self.run_home_config())
+
     def test_no_check_runs_the_cli_once(self):
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
