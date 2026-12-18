@@ -13,13 +13,19 @@ test('a URL without its trailing slash gives the same address', () => {
   assert.equal(collectNote(URL.slice(0, -1)), collectNote(URL))
 })
 
-test('the note asks for the most relevant capture first, each with what it shows', () => {
-  assert.match(collectNote(URL), /most relevant capture first/)
+test('the note asks to attach the five most relevant captures', () => {
+  assert.match(collectNote(URL), /attach the five most relevant/)
+  assert.match(collectNote(URL), /close --attach <file>/)
+})
+
+test('the note links the other captures, never as an image', () => {
+  assert.match(collectNote(URL), /link each other capture by that address/)
   assert.match(collectNote(URL), /never an image tag/)
 })
 
 test('with no address, the note names each capture by its path', () => {
   const note = collectNote('')
   assert.match(note, /name each one by its path under `collected\/`/)
+  assert.match(note, /close --attach <file>/)
   assert.doesNotMatch(note, /qa\.jahia\.com/)
 })

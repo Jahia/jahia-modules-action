@@ -274,13 +274,18 @@ access to it is checked.
 ## Captures in the task comment
 
 The session stores its evidence, such as screenshots and videos, under `collected/` of the logs
-directory, which the caller uploads to the Jahia QA server at `jahia_artifacts_url`. The prompt
-gives the agent the address of a collected file there
-(`<jahia_artifacts_url>issue-agent-logs/collected/<path>`), so the task comment links the most
-relevant capture first, then each other one with what it shows, and a person never searches the
-artifacts. The QA server is on the Jahia VPN, which GitHub cannot reach, so the comment holds
-links and no inline image. Without `jahia_artifacts_url`, the comment names each file by its
-path ([`src/collect-note.mjs`](run/src/collect-note.mjs)).
+directory. The task comment shows it, so a person never searches the artifacts:
+
+- The five most relevant captures are attached to the task comment, with
+  `jahia-issue-agent close --attach`, and GitHub shows them inline.
+- The other captures are links. The caller uploads the logs directory to the Jahia QA server at
+  `jahia_artifacts_url`, and the prompt gives the agent the address of a collected file there
+  (`<jahia_artifacts_url>issue-agent-logs/collected/<path>`). The QA server is on the Jahia VPN,
+  which GitHub cannot reach, so these stay links. Without `jahia_artifacts_url`, the comment names
+  each file by its path ([`src/collect-note.mjs`](run/src/collect-note.mjs)).
+- When the task comment is no longer the agent's newest comment, the agent posts it again with the
+  files, and edits the old one to a one-line pointer without the marker. The progress sidecar then
+  looks for the task comment again.
 
 ## Steering and STOP
 
