@@ -40,11 +40,11 @@ inputs:
     required: false
     default: ''
   ghcr_username:
-    description: 'User of ghcr_token: the AI_AGENT_GH_PACKAGES_USERNAME organization secret. Empty means agent_login.'
+    description: 'User of ghcr_token. Empty means agent_login.'
     required: false
     default: ''
   ghcr_token:
-    description: 'Read-only token that pulls the private Jahia images of ghcr.io, such as ghcr.io/jahia/jahia-ee-dev:8-SNAPSHOT, the default image of a cortex Jahia lab: the AI_AGENT_GH_PACKAGES_TOKEN organization secret. A step before the session logs docker in with it, so the environment of the session never holds it, but the docker configuration of the runner does. Empty leaves the session the public images of Docker Hub alone.'
+    description: 'Read-only token that pulls the private Jahia images of ghcr.io, such as ghcr.io/jahia/jahia-ee-dev:8-SNAPSHOT, the default image of a cortex Jahia lab: the AI_AGENT_GITHUB_PACKAGES_READ_TOKEN organization secret. A step before the session logs docker in with it, so the environment of the session never holds it, but the docker configuration of the runner does. Empty leaves the session the public images of Docker Hub alone.'
     required: false
     default: ''
   jahia_license:
@@ -210,7 +210,7 @@ runs:
         JAHIA_LICENSE: ${{ inputs.jahia_license }}
       run: |
         if [ -z "$GHCR_TOKEN" ]; then
-          echo "::notice title=No ghcr.io credential::ghcr_token is empty, so a lab of the session runs a public image of Docker Hub alone. Share the AI_AGENT_GH_PACKAGES_TOKEN organization secret with this repository."
+          echo "::notice title=No ghcr.io credential::ghcr_token is empty, so a lab of the session runs a public image of Docker Hub alone. Share the AI_AGENT_GITHUB_PACKAGES_READ_TOKEN organization secret with this repository."
         elif ! printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin > /dev/null; then
           echo "::warning title=ghcr.io login failed::docker refused ghcr_token for $GHCR_USERNAME, so a lab of the session runs a public image of Docker Hub alone."
         fi

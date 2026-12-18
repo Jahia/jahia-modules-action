@@ -27,9 +27,8 @@ Cortex harness.
   run action signs each commit of the session with this key, and GitHub then marks the commit
   verified. Without these secrets, the commits carry no signature, and a branch with
   `required_signatures` refuses to merge them.
-- Optional, for a reproduction on a local Jahia: the `AI_AGENT_GH_PACKAGES_TOKEN` secret, a
-  read-only token that pulls the private Jahia images of ghcr.io, with
-  `AI_AGENT_GH_PACKAGES_USERNAME` when its user is not `jahia-ai`, and the
+- Optional, for a reproduction on a local Jahia: the `AI_AGENT_GITHUB_PACKAGES_READ_TOKEN`
+  secret, a read-only token that pulls the private Jahia images of ghcr.io as `jahia-ai`, and the
   `JAHIA_LICENSE_8X_FULL` secret, the base64 license of the shared integration tests, valid
   24 hours. Before the session, the run action logs docker in to ghcr.io and writes the license
   to `local/jahia-license.xml` in the cortex checkout, with `JAHIA_LICENSE_FILE` naming it, so a
