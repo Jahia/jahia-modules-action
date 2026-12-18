@@ -47,6 +47,17 @@ remains, every reply calls a tool. Run a long command, such as the start of a lo
 your tool for background processes, then read its output: `nohup … &` and a redirect to a file
 are refused.
 
+## A local Jahia
+
+When the step you do needs a running Jahia, start it with the `cortex-lab` of cortex, as the
+`jahia-env` skill states, and give it 6 GB of memory:
+`cortex-lab up --name <lab> --conf jahia --set JAHIA_MEM_LIMIT=6g`. The 4 GB default runs
+out of memory during the import of a demo site. Before you started, the run logged docker in
+to ghcr.io and exported `JAHIA_LICENSE_FILE` when it had the credentials, so `cortex-lab up`
+pulls the default private image and installs the license with no other flag. When the pull
+is refused, say so in your task comment, and use a public `jahia/jahia-ee` image of Docker
+Hub only to go on meanwhile.
+
 ## Say which model you are running on
 
 The run log is read by humans deciding how much to trust this session. State the model, in
