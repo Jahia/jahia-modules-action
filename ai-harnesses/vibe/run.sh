@@ -13,16 +13,28 @@ if [ -z "${VIBE_HOME_TEMPLATE:-}" ] || [ ! -f "$VIBE_HOME_TEMPLATE/config.toml" 
 fi
 
 # A fresh VIBE_HOME per run: Vibe writes its state back into config.toml, so a shared home would
-# leak one run's model or tool lists into the next. The tool policy of the run goes at its end.
+# leak one run's model or tool lists into the next.
 RUN_HOME=$(mktemp -d "$RUNNER_TEMP/vibe-home-run.XXXXXX")
 cp -R "$VIBE_HOME_TEMPLATE/." "$RUN_HOME/"
+# The fragment on stdin lands before the first table of config.toml: it opens on top-level keys
+# such as disabled_tools, which appended would join the template's last [[models]] table.
+insert_policy() {
+  local config="$RUN_HOME/config.toml" line
+  line=$(grep -n -m1 '^\[' "$config" | cut -d: -f1) || true
+  if [ -z "$line" ]; then
+    cat >> "$config"
+    return
+  fi
+  { head -n "$((line - 1))" "$config"; cat; echo; tail -n "+$line" "$config"; } > "$config.new"
+  mv "$config.new" "$config"
+}
 # The tool policy: the vibe_tool_permissions fragment alone when given, since both it and the
 # translation would declare the same tables twice; else the translation of the Claude Code rules.
 if [ -n "${INPUT_VIBE_TOOL_PERMISSIONS:-}" ]; then
   if [ -n "${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_CLAUDE_CODE_DISALLOWED_TOOLS:-}" ]; then
     job_log "::notice title=Claude Code tool rules left out::vibe_tool_permissions is set and is the whole tool policy of the run, so the claude_code_allowed_tools and claude_code_disallowed_tools rules are ignored"
   fi
-  printf '\n%s\n' "$INPUT_VIBE_TOOL_PERMISSIONS" >> "$RUN_HOME/config.toml"
+  printf '%s\n' "$INPUT_VIBE_TOOL_PERMISSIONS" | insert_policy
 elif [ -n "${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_CLAUDE_CODE_DISALLOWED_TOOLS:-}" ]; then
   HARNESS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   # The translator writes the TOML on stdout, the Bash rules to the hook's file, and on stderr
@@ -37,7 +49,7 @@ elif [ -n "${INPUT_CLAUDE_CODE_ALLOWED_TOOLS:-}" ] || [ -n "${INPUT_CLAUDE_CODE_
   while IFS= read -r NOTE; do
     [ -z "$NOTE" ] || job_log "::notice title=Tool rule left out::$NOTE"
   done < "$RUN_HOME/tool-policy.log"
-  [ -z "$TOOL_POLICY" ] || printf '\n%s\n' "$TOOL_POLICY" >> "$RUN_HOME/config.toml"
+  [ -z "$TOOL_POLICY" ] || printf '%s\n' "$TOOL_POLICY" | insert_policy
   # Vibe matches a Bash rule as a command prefix: the pre_tool hook matches it as Claude Code
   # does, and strict turns a failure of the hook into a refusal of the call.
   if [ -f "$VIBE_BASH_RULES_FILE" ]; then
