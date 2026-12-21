@@ -1,0 +1,9 @@
+{
+  "name": "yarn4-package",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A Yarn 4 package whose dependency has a moderate advisory. The tests of static-analysis audit it.",
+  "dependencies": {
+    "i18next": "19.9.2"
+  }
+}

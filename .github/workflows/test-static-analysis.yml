@@ -66,3 +66,23 @@ jobs:
           skip_lint_tests: true
           skip_vulns_modules: false
           skip_vulns_tests: false
+
+  # The audit-ci steps on a Yarn 4 package whose dependency has a moderate advisory. audit-ci 7
+  # fails on the output of Yarn 4 as soon as an advisory exists. The level is critical, so the job
+  # passes while the advisory exists, and fails when audit-ci cannot read the output.
+  audit-yarn4:
+    runs-on: [self-hosted, slim]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run the action with the audit of the module only
+        uses: ./static-analysis
+        with:
+          module_path: static-analysis/tests/yarn4-package/
+          yarn_version: 4.17.1
+          auditci_level: critical
+          skip_lint_modules: true
+          skip_lint_tests: true
+          skip_vulns_modules: false
+          skip_vulns_tests: true

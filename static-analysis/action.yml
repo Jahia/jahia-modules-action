@@ -136,8 +136,15 @@ runs:
       run: |
         echo "::group::Install audit-ci"     
         echo "Install audit-ci"
-        # audit-ci 8 removed the --skip-dev option, which the audit of the module passes.
-        sudo npm install -g audit-ci@7
+        # audit-ci 8 reads Yarn 4, which audit-ci 7 cannot, but it needs Node 22.13 or newer.
+        # A module on an older Node keeps audit-ci 7.
+        if node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)'; then
+          sudo npm install -g audit-ci@8
+          echo "AUDIT_CI_MAJOR=8" >> "$GITHUB_ENV"
+        else
+          sudo npm install -g audit-ci@7
+          echo "AUDIT_CI_MAJOR=7" >> "$GITHUB_ENV"
+        fi
         echo "::endgroup::"
     - name: Audit-ci module (javascript only)
       if: ${{ inputs.skip_vulns_modules == 'false' }}
@@ -145,8 +152,7 @@ runs:
       run: |
         echo "Scan javascript vulnerabilities in the module with audit-ci"
         if [[ -d "${{ inputs.module_path }}" && -e "${{ inputs.module_path }}package.json" ]]; then
-          cd ${{ inputs.module_path }}
-          audit-ci --skip-dev --${{ inputs.auditci_level }}
+          "${{ github.action_path }}/audit-ci.sh" "${{ inputs.module_path }}" "${{ inputs.auditci_level }}" true
         fi
     - name: Audit-ci tests (javascript only)
       if: ${{ inputs.skip_vulns_tests == 'false' }}
@@ -154,8 +160,7 @@ runs:
       run: |
         echo "Scan javascript vulnerabilities in the tests with audit-ci"
         if [[ -d "${{ inputs.tests_path }}" && -e "${{ inputs.tests_path }}package.json" ]]; then
-          cd ${{ inputs.tests_path }}
-          audit-ci --${{ inputs.auditci_level_tests }}
+          "${{ github.action_path }}/audit-ci.sh" "${{ inputs.tests_path }}" "${{ inputs.auditci_level_tests }}" false
         fi
         echo "::endgroup::"
 

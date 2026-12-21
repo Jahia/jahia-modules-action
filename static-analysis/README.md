@@ -26,6 +26,12 @@ Each step has an input that skips it:
 | `skip_lint_java` | `true` | The lint of the Java lines that a pull request adds |
 | `skip_added_libraries` | `true` | The check of the libraries that a pull request adds |
 
+## The audit of the dependencies
+
+The steps `skip_vulns_modules` and `skip_vulns_tests` run `audit-ci` and fail on an advisory at the level of `auditci_level` or `auditci_level_tests` or above. The audit of the module skips the development dependencies.
+
+`audit-ci` 8 reads the audit output of Yarn 4, and it needs Node 22.13 or newer. The action installs `audit-ci` 8 on such a Node, and `audit-ci` 7 on an older Node. Version 7 cannot read the audit output of Yarn 4, so a Yarn 4 module needs Node 22.13 or newer for its audit to run.
+
 ## The checks of a pull request
 
 The two checks read the history of the pull request, so they run on a `pull_request` event only. The action checks that history out into `.static-analysis`, without the file contents, and its last step removes that directory. A check reads the changes between the merge base and the head of the pull request. A change on the base branch therefore never fails the pull request.
