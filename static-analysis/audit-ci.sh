@@ -13,7 +13,7 @@ SKIP_DEV="$3"
 
 cd "${PACKAGE_PATH}"
 
-if [[ "${AUDIT_CI_MAJOR:-8}" == "7" ]]; then
+if [[ "${AUDIT_CI_MAJOR}" == "7" ]]; then
   FLAGS=("--${LEVEL}")
   if [[ "${SKIP_DEV}" == "true" ]]; then
     FLAGS+=("--skip-dev")

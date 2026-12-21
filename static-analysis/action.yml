@@ -15,10 +15,10 @@ inputs:
     description: 'Maximum number of warning before failing the linting step'
     default: '1'
   auditci_level:
-    description: 'Security level to check against for the module codebase, will fail the step if higher'
+    description: 'Security level to check against for the module codebase, will fail the step on an advisory of this level or higher'
     default: 'moderate'
   auditci_level_tests:
-    description: 'Security level to check against for the tests codebase, will fail the step if higher'
+    description: 'Security level to check against for the tests codebase, will fail the step on an advisory of this level or higher'
     default: 'critical'
   node_version:
     description: 'Version of node to install on the host. DEPRECATED and ignored when the module has a mise.toml — declare node there instead.'
@@ -142,6 +142,7 @@ runs:
           sudo npm install -g audit-ci@8
           echo "AUDIT_CI_MAJOR=8" >> "$GITHUB_ENV"
         else
+          echo "::warning::Node $(node --version) is older than 22.13, so the action runs audit-ci 7, which cannot read the audit output of Yarn 4. A Yarn 4 module needs Node 22.13 or newer."
           sudo npm install -g audit-ci@7
           echo "AUDIT_CI_MAJOR=7" >> "$GITHUB_ENV"
         fi
@@ -149,18 +150,22 @@ runs:
     - name: Audit-ci module (javascript only)
       if: ${{ inputs.skip_vulns_modules == 'false' }}
       shell: bash
+      env:
+        LEVEL: ${{ inputs.auditci_level }}
       run: |
         echo "Scan javascript vulnerabilities in the module with audit-ci"
         if [[ -d "${{ inputs.module_path }}" && -e "${{ inputs.module_path }}package.json" ]]; then
-          "${{ github.action_path }}/audit-ci.sh" "${{ inputs.module_path }}" "${{ inputs.auditci_level }}" true
+          bash "$GITHUB_ACTION_PATH/audit-ci.sh" "${{ inputs.module_path }}" "$LEVEL" true
         fi
     - name: Audit-ci tests (javascript only)
       if: ${{ inputs.skip_vulns_tests == 'false' }}
       shell: bash
+      env:
+        LEVEL: ${{ inputs.auditci_level_tests }}
       run: |
         echo "Scan javascript vulnerabilities in the tests with audit-ci"
         if [[ -d "${{ inputs.tests_path }}" && -e "${{ inputs.tests_path }}package.json" ]]; then
-          "${{ github.action_path }}/audit-ci.sh" "${{ inputs.tests_path }}" "${{ inputs.auditci_level_tests }}" false
+          bash "$GITHUB_ACTION_PATH/audit-ci.sh" "${{ inputs.tests_path }}" "$LEVEL" false
         fi
         echo "::endgroup::"
 

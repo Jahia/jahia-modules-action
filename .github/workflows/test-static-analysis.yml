@@ -49,9 +49,18 @@ jobs:
         run: test ! -e .static-analysis
 
   # The audit-ci steps of the action, on an npm package of this repository. The level is critical,
-  # so the job tests the steps and not the vulnerabilities of the package.
+  # so each case tests the steps and not the vulnerabilities of the package. The Node 20 case takes
+  # the audit-ci 7 path of the action, and the other case takes the audit-ci 8 path.
   audit:
     runs-on: [self-hosted, slim]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node_version: 'lts/*'
+            audit_ci_major: '8'
+          - node_version: '20'
+            audit_ci_major: '7'
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
         with:
@@ -59,6 +68,7 @@ jobs:
       - name: Run the action with the audit of the module and of the tests only
         uses: ./static-analysis
         with:
+          node_version: ${{ matrix.node_version }}
           module_path: delivery/transfer-issue/
           tests_path: delivery/transfer-issue/
           auditci_level: critical
@@ -66,23 +76,85 @@ jobs:
           skip_lint_tests: true
           skip_vulns_modules: false
           skip_vulns_tests: false
+      - name: Check the major version of audit-ci that the action installed
+        shell: bash
+        env:
+          EXPECTED: ${{ matrix.audit_ci_major }}
+        run: audit-ci --version | grep -q "^${EXPECTED}\."
 
-  # The audit-ci steps on a Yarn 4 package whose dependency has a moderate advisory. audit-ci 7
-  # fails on the output of Yarn 4 as soon as an advisory exists. The level is critical, so the job
-  # passes while the advisory exists, and fails when audit-ci cannot read the output.
-  audit-yarn4:
+  # The audit-ci steps on packages whose dependency i18next 19.9.2 has a moderate advisory. Each
+  # case runs the action and compares the outcome of its audit with the expected one:
+  # - a level above the advisory passes, and a level of the advisory fails, so audit-ci reads the level;
+  # - an advisory in a development dependency passes the audit of the module, which skips development
+  #   dependencies, and fails the audit of the tests, which does not;
+  # - audit-ci 7 fails on the audit output of Yarn 4 as soon as an advisory exists.
+  audit-advisory:
+    name: audit-advisory (${{ matrix.name }})
     runs-on: [self-hosted, slim]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Yarn 4, level above the advisory
+            package: yarn4-package
+            level: critical
+            skip_modules: 'false'
+            skip_tests: 'true'
+            expect: success
+          - name: Yarn 4, level of the advisory
+            package: yarn4-package
+            level: moderate
+            skip_modules: 'false'
+            skip_tests: 'true'
+            expect: failure
+          - name: Yarn 4, development dependency, audit of the module
+            package: yarn4-dev-package
+            level: moderate
+            skip_modules: 'false'
+            skip_tests: 'true'
+            expect: success
+          - name: Yarn 4, development dependency, audit of the tests
+            package: yarn4-dev-package
+            level: moderate
+            skip_modules: 'true'
+            skip_tests: 'false'
+            expect: failure
+          - name: Yarn 1, level above the advisory
+            package: yarn1-package
+            level: critical
+            skip_modules: 'false'
+            skip_tests: 'true'
+            expect: success
+          - name: Yarn 1, level of the advisory
+            package: yarn1-package
+            level: moderate
+            skip_modules: 'false'
+            skip_tests: 'true'
+            expect: failure
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
         with:
           persist-credentials: false
-      - name: Run the action with the audit of the module only
+      - name: Run the action with the audit only
+        id: audit
+        continue-on-error: true
         uses: ./static-analysis
         with:
-          module_path: static-analysis/tests/yarn4-package/
-          yarn_version: 4.17.1
-          auditci_level: critical
+          module_path: static-analysis/tests/${{ matrix.package }}/
+          tests_path: static-analysis/tests/${{ matrix.package }}/
+          yarn_version: ${{ startsWith(matrix.package, 'yarn4') && '4.17.1' || '' }}
+          yarn_tests_version: ${{ startsWith(matrix.package, 'yarn4') && '4.17.1' || '' }}
+          auditci_level: ${{ matrix.level }}
+          auditci_level_tests: ${{ matrix.level }}
           skip_lint_modules: true
           skip_lint_tests: true
-          skip_vulns_modules: false
-          skip_vulns_tests: true
+          skip_vulns_modules: ${{ matrix.skip_modules }}
+          skip_vulns_tests: ${{ matrix.skip_tests }}
+      - name: Check the outcome of the audit
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.audit.outcome }}
+          EXPECTED: ${{ matrix.expect }}
+        run: |
+          echo "The audit ended in ${OUTCOME} and the case expects ${EXPECTED}."
+          test "${OUTCOME}" = "${EXPECTED}"
