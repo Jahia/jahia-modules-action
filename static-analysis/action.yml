@@ -15,10 +15,10 @@ inputs:
     description: 'Maximum number of warning before failing the linting step'
     default: '1'
   auditci_level:
-    description: 'Security level to check against for the module codebase, will fail the step if higher'
+    description: 'Security level to check against for the module codebase, will fail the step on an advisory of this level or higher'
     default: 'moderate'
   auditci_level_tests:
-    description: 'Security level to check against for the tests codebase, will fail the step if higher'
+    description: 'Security level to check against for the tests codebase, will fail the step on an advisory of this level or higher'
     default: 'critical'
   node_version:
     description: 'Version of node to install on the host. DEPRECATED and ignored when the module has a mise.toml — declare node there instead.'
@@ -136,26 +136,36 @@ runs:
       run: |
         echo "::group::Install audit-ci"     
         echo "Install audit-ci"
-        # audit-ci 8 removed the --skip-dev option, which the audit of the module passes.
-        sudo npm install -g audit-ci@7
+        # audit-ci 8 reads Yarn 4, which audit-ci 7 cannot, but it needs Node 22.13 or newer.
+        # A module on an older Node keeps audit-ci 7.
+        if node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)'; then
+          sudo npm install -g audit-ci@8
+          echo "AUDIT_CI_MAJOR=8" >> "$GITHUB_ENV"
+        else
+          echo "::warning::Node $(node --version) is older than 22.13, so the action runs audit-ci 7, which cannot read the audit output of Yarn 4. A Yarn 4 module needs Node 22.13 or newer."
+          sudo npm install -g audit-ci@7
+          echo "AUDIT_CI_MAJOR=7" >> "$GITHUB_ENV"
+        fi
         echo "::endgroup::"
     - name: Audit-ci module (javascript only)
       if: ${{ inputs.skip_vulns_modules == 'false' }}
       shell: bash
+      env:
+        LEVEL: ${{ inputs.auditci_level }}
       run: |
         echo "Scan javascript vulnerabilities in the module with audit-ci"
         if [[ -d "${{ inputs.module_path }}" && -e "${{ inputs.module_path }}package.json" ]]; then
-          cd ${{ inputs.module_path }}
-          audit-ci --skip-dev --${{ inputs.auditci_level }}
+          bash "$GITHUB_ACTION_PATH/audit-ci.sh" "${{ inputs.module_path }}" "$LEVEL" true
         fi
     - name: Audit-ci tests (javascript only)
       if: ${{ inputs.skip_vulns_tests == 'false' }}
       shell: bash
+      env:
+        LEVEL: ${{ inputs.auditci_level_tests }}
       run: |
         echo "Scan javascript vulnerabilities in the tests with audit-ci"
         if [[ -d "${{ inputs.tests_path }}" && -e "${{ inputs.tests_path }}package.json" ]]; then
-          cd ${{ inputs.tests_path }}
-          audit-ci --${{ inputs.auditci_level_tests }}
+          bash "$GITHUB_ACTION_PATH/audit-ci.sh" "${{ inputs.tests_path }}" "$LEVEL" false
         fi
         echo "::endgroup::"
 
