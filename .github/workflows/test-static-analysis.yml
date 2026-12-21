@@ -143,7 +143,6 @@ jobs:
           module_path: static-analysis/tests/${{ matrix.package }}/
           tests_path: static-analysis/tests/${{ matrix.package }}/
           yarn_version: ${{ startsWith(matrix.package, 'yarn4') && '4.17.1' || '' }}
-          yarn_tests_version: ${{ startsWith(matrix.package, 'yarn4') && '4.17.1' || '' }}
           auditci_level: ${{ matrix.level }}
           auditci_level_tests: ${{ matrix.level }}
           skip_lint_modules: true
