@@ -82,6 +82,8 @@ installs the CLI, exports the LiteLLM env, and clones cortex) and an established
   so it can correlate failures across repositories and report shared root causes — processing
   issues in the given order and producing exactly one report per issue (keyed
   `owner-repo-number`, since issue numbers collide across repositories).
+- The prompt names the triage skill of Cortex under the name that the checkout has. The run fails
+  before the agent starts when the checkout has none of the names that `build-prompts.py` lists.
 - The run's full `stream-json` output is kept in `logs_dir` (`selected-issues.json`,
   `triage.prompt.md`, `triage.stream.jsonl`, `triage.result.json`, `triage.stderr.log`,
   plus `comments/issue-<key>.comment.md` in review mode) — the workflow uploads it as the
@@ -133,7 +135,7 @@ On `vibe`:
   [table of `ai-agent-run`](../ai-agent-run/README.md#tool-rules-on-vibe) states the translation.
   `run.sh` adds the log directory with `--add-dir`, where the review-mode comment files land.
 - `build-prompts.py` ends the prompt with the tools of Vibe that the names of Claude Code in the
-  prompt and in the `analyze-jahia-ci` skill map to. This is temporary, until Cortex supports
+  prompt and in the skill of the triage map to. This is temporary, until Cortex supports
   several harnesses.
 - No secret mask loads: the `cortex-secret-mask` mod is a mod of Claude Code.
 - `summarize-run.py` also reads the streaming output of Vibe. That output names no model and no

@@ -32,6 +32,14 @@ class HarnessRunsTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         self.summary = os.path.join(self.root, 'summary.md')
         self.stream = os.path.join(self.root, 'triage.stream.jsonl')
+        self.cortex = os.path.join(self.root, 'cortex')
+        self.add_skill('jahia-ci-failure-analysis')
+
+    def add_skill(self, name):
+        folder = os.path.join(self.cortex, '.claude/skills', name)
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'SKILL.md'), 'w', encoding='utf-8') as fh:
+            fh.write('---\n')
 
     def run_script(self, name, *args, **env):
         environ = {k: v for k, v in os.environ.items() if k not in ('AGENT_HARNESS', 'AGENT_MODEL')}
@@ -45,7 +53,7 @@ class HarnessRunsTest(unittest.TestCase):
 
     def build_prompt(self, **env):
         self.run_script('build-prompts.py', os.path.join(ROOT, 'prompt.md'), self.root,
-                        ISSUES_JSON=json.dumps(ISSUES), MARKER='<!-- m -->', **env)
+                        ISSUES_JSON=json.dumps(ISSUES), MARKER='<!-- m -->', CORTEX_PATH=self.cortex, **env)
         return self.read(os.path.join(self.root, 'triage.prompt.md'))
 
     def write_stream(self, events):
@@ -60,9 +68,30 @@ class HarnessRunsTest(unittest.TestCase):
     def test_the_vibe_prompt_ends_with_the_tools_of_vibe(self):
         prompt = self.build_prompt(AGENT_HARNESS='vibe')
         self.assertIn('## This run uses Mistral Vibe', prompt)
-        self.assertIn('Skill is `skill`: load `analyze-jahia-ci`', prompt)
+        self.assertIn('Skill is `skill`: load `jahia-ci-failure-analysis`', prompt)
         self.assertIn('Write is `write_file`', prompt)
         self.assertTrue(prompt.endswith('a shell command runs with `bash`.\n'))
+
+    def test_the_prompt_names_the_skill_that_the_checkout_has(self):
+        prompt = self.build_prompt(AGENT_HARNESS='vibe')
+        self.assertEqual(prompt.count('`jahia-ci-failure-analysis`'), 4)
+        self.assertNotIn('analyze-jahia-ci', prompt)
+        self.add_skill('analyze-jahia-ci')
+        self.assertNotIn('analyze-jahia-ci', self.build_prompt(AGENT_HARNESS='vibe'))
+
+    def test_the_prompt_names_the_former_skill_on_an_older_checkout(self):
+        shutil.rmtree(self.cortex)
+        self.add_skill('analyze-jahia-ci')
+        prompt = self.build_prompt(AGENT_HARNESS='vibe')
+        self.assertEqual(prompt.count('`analyze-jahia-ci`'), 4)
+        self.assertNotIn('jahia-ci-failure-analysis', prompt)
+
+    def test_a_checkout_with_neither_skill_stops_the_run(self):
+        shutil.rmtree(self.cortex)
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            self.build_prompt()
+        self.assertIn('jahia-ci-failure-analysis, analyze-jahia-ci', caught.exception.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'triage.prompt.md')))
 
     def test_summarize_run_reports_a_vibe_session_by_its_exit_code(self):
         self.write_stream(VIBE_STREAM)
