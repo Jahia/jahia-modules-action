@@ -33,10 +33,11 @@ class HarnessRunsTest(unittest.TestCase):
         self.summary = os.path.join(self.root, 'summary.md')
         self.stream = os.path.join(self.root, 'triage.stream.jsonl')
         self.cortex = os.path.join(self.root, 'cortex')
-        self.add_skill('jahia-ci-failure-analysis')
+        self.write_checkout('jahia-ci-failure-analysis')
 
-    def add_skill(self, name):
-        folder = os.path.join(self.cortex, '.claude/skills', name)
+    def write_checkout(self, skill):
+        shutil.rmtree(self.cortex, ignore_errors=True)
+        folder = os.path.join(self.cortex, '.claude/skills', skill)
         os.makedirs(folder)
         with open(os.path.join(folder, 'SKILL.md'), 'w', encoding='utf-8') as fh:
             fh.write('---\n')
@@ -73,27 +74,25 @@ class HarnessRunsTest(unittest.TestCase):
         self.assertTrue(prompt.endswith('a shell command runs with `bash`.\n'))
 
     def test_the_prompt_names_the_skill_that_the_checkout_has(self):
-        prompt = self.build_prompt(AGENT_HARNESS='vibe')
-        self.assertEqual(prompt.count('`jahia-ci-failure-analysis`'), 4)
-        self.assertNotIn('analyze-jahia-ci', prompt)
-        self.add_skill('analyze-jahia-ci')
-        self.assertNotIn('analyze-jahia-ci', self.build_prompt(AGENT_HARNESS='vibe'))
-
-    def test_the_prompt_names_the_former_skill_on_an_older_checkout(self):
-        shutil.rmtree(self.cortex)
-        self.add_skill('analyze-jahia-ci')
-        prompt = self.build_prompt(AGENT_HARNESS='vibe')
-        self.assertEqual(prompt.count('`analyze-jahia-ci`'), 4)
-        self.assertNotIn('jahia-ci-failure-analysis', prompt)
+        names = ('jahia-ci-failure-analysis', 'analyze-jahia-ci')
+        for name, other in (names, names[::-1]):
+            self.write_checkout(name)
+            for harness in ('claude-code', 'vibe'):
+                with self.subTest(name=name, harness=harness):
+                    prompt = self.build_prompt(AGENT_HARNESS=harness)
+                    self.assertIn(f'invoke the `{name}` skill', prompt)
+                    self.assertNotIn(other, prompt)
 
     def test_the_text_of_an_issue_keeps_a_word_that_reads_like_the_name_of_the_skill(self):
         prompt = self.build_prompt([{**ISSUES[0], 'title': 'Build fails on __SKILL__'}])
         self.assertIn('Build fails on __SKILL__', prompt)
 
     def test_a_checkout_with_neither_skill_stops_the_run(self):
-        shutil.rmtree(self.cortex)
+        self.write_checkout('another-skill')
         with self.assertRaises(subprocess.CalledProcessError) as caught:
             self.build_prompt()
+        self.assertEqual(caught.exception.returncode, 1)
+        self.assertTrue(caught.exception.stderr.startswith('::error title=No triage skill::'))
         self.assertIn('jahia-ci-failure-analysis, analyze-jahia-ci', caught.exception.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.root, 'triage.prompt.md')))
 
