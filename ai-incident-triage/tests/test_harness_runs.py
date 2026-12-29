@@ -96,6 +96,10 @@ class HarnessRunsTest(unittest.TestCase):
         self.assertIn('jahia-ci-failure-analysis, analyze-jahia-ci', caught.exception.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.root, 'triage.prompt.md')))
 
+    def test_the_action_gives_its_checkout_to_the_script(self):
+        step = self.read(os.path.join(ROOT, 'action.yml')).split('\n      id: prep\n')[1].split('\n      run: |\n')[0]
+        self.assertIn('\n        CORTEX_PATH: ${{ inputs.cortex_path }}\n', step)
+
     def test_summarize_run_reports_a_vibe_session_by_its_exit_code(self):
         self.write_stream(VIBE_STREAM)
         out = self.run_script('summarize-run.py', self.stream, 'all issues', '0', AGENT_MODEL='example-model')
