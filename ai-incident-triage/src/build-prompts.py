@@ -66,12 +66,12 @@ with open(template_path, encoding='utf-8') as fh:
     template = fh.read()
 
 prompt = (template
+          .replace('__SKILL__', skill)
           .replace('__REPORTING_INSTRUCTIONS__',
                    POST_INSTRUCTIONS if post_comments else REVIEW_INSTRUCTIONS)
           .replace('__ISSUES_JSON__', json.dumps(ordered, indent=2))
           .replace('__AGENT__', os.environ.get('AGENT', 'Claude Code'))
           .replace('__RUN_URL__', os.environ.get('RUN_URL', ''))
-          .replace('__SKILL__', skill)
           .replace('__MARKER__', marker))
 if harness == 'vibe':
     # Temporary: remove or refactor once cortex supports several harnesses (multi-harness support in cortex).

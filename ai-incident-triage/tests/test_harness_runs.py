@@ -51,9 +51,9 @@ class HarnessRunsTest(unittest.TestCase):
         with open(path, encoding='utf-8') as fh:
             return fh.read()
 
-    def build_prompt(self, **env):
+    def build_prompt(self, issues=ISSUES, **env):
         self.run_script('build-prompts.py', os.path.join(ROOT, 'prompt.md'), self.root,
-                        ISSUES_JSON=json.dumps(ISSUES), MARKER='<!-- m -->', CORTEX_PATH=self.cortex, **env)
+                        ISSUES_JSON=json.dumps(issues), MARKER='<!-- m -->', CORTEX_PATH=self.cortex, **env)
         return self.read(os.path.join(self.root, 'triage.prompt.md'))
 
     def write_stream(self, events):
@@ -85,6 +85,10 @@ class HarnessRunsTest(unittest.TestCase):
         prompt = self.build_prompt(AGENT_HARNESS='vibe')
         self.assertEqual(prompt.count('`analyze-jahia-ci`'), 4)
         self.assertNotIn('jahia-ci-failure-analysis', prompt)
+
+    def test_the_text_of_an_issue_keeps_a_word_that_reads_like_the_name_of_the_skill(self):
+        prompt = self.build_prompt([{**ISSUES[0], 'title': 'Build fails on __SKILL__'}])
+        self.assertIn('Build fails on __SKILL__', prompt)
 
     def test_a_checkout_with_neither_skill_stops_the_run(self):
         shutil.rmtree(self.cortex)
