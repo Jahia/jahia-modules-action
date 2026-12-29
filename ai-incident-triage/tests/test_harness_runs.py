@@ -32,6 +32,15 @@ class HarnessRunsTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         self.summary = os.path.join(self.root, 'summary.md')
         self.stream = os.path.join(self.root, 'triage.stream.jsonl')
+        self.cortex = os.path.join(self.root, 'cortex')
+        self.write_checkout('jahia-ci-failure-analysis')
+
+    def write_checkout(self, skill):
+        shutil.rmtree(self.cortex, ignore_errors=True)
+        folder = os.path.join(self.cortex, '.claude/skills', skill)
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'SKILL.md'), 'w', encoding='utf-8') as fh:
+            fh.write('---\n')
 
     def run_script(self, name, *args, **env):
         environ = {k: v for k, v in os.environ.items() if k not in ('AGENT_HARNESS', 'AGENT_MODEL')}
@@ -43,9 +52,9 @@ class HarnessRunsTest(unittest.TestCase):
         with open(path, encoding='utf-8') as fh:
             return fh.read()
 
-    def build_prompt(self, **env):
+    def build_prompt(self, issues=ISSUES, **env):
         self.run_script('build-prompts.py', os.path.join(ROOT, 'prompt.md'), self.root,
-                        ISSUES_JSON=json.dumps(ISSUES), MARKER='<!-- m -->', **env)
+                        ISSUES_JSON=json.dumps(issues), MARKER='<!-- m -->', CORTEX_PATH=self.cortex, **env)
         return self.read(os.path.join(self.root, 'triage.prompt.md'))
 
     def write_stream(self, events):
@@ -60,9 +69,36 @@ class HarnessRunsTest(unittest.TestCase):
     def test_the_vibe_prompt_ends_with_the_tools_of_vibe(self):
         prompt = self.build_prompt(AGENT_HARNESS='vibe')
         self.assertIn('## This run uses Mistral Vibe', prompt)
-        self.assertIn('Skill is `skill`: load `analyze-jahia-ci`', prompt)
+        self.assertIn('Skill is `skill`: load `jahia-ci-failure-analysis`', prompt)
         self.assertIn('Write is `write_file`', prompt)
         self.assertTrue(prompt.endswith('a shell command runs with `bash`.\n'))
+
+    def test_the_prompt_names_the_skill_that_the_checkout_has(self):
+        names = ('jahia-ci-failure-analysis', 'analyze-jahia-ci')
+        for name, other in (names, names[::-1]):
+            self.write_checkout(name)
+            for harness in ('claude-code', 'vibe'):
+                with self.subTest(name=name, harness=harness):
+                    prompt = self.build_prompt(AGENT_HARNESS=harness)
+                    self.assertIn(f'invoke the `{name}` skill', prompt)
+                    self.assertNotIn(other, prompt)
+
+    def test_the_text_of_an_issue_keeps_a_word_that_reads_like_the_name_of_the_skill(self):
+        prompt = self.build_prompt([{**ISSUES[0], 'title': 'Build fails on __SKILL__'}])
+        self.assertIn('Build fails on __SKILL__', prompt)
+
+    def test_a_checkout_with_neither_skill_stops_the_run(self):
+        self.write_checkout('another-skill')
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            self.build_prompt()
+        self.assertEqual(caught.exception.returncode, 1)
+        self.assertTrue(caught.exception.stderr.startswith('::error title=No triage skill::'))
+        self.assertIn('jahia-ci-failure-analysis, analyze-jahia-ci', caught.exception.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'triage.prompt.md')))
+
+    def test_the_action_gives_its_checkout_to_the_script(self):
+        step = self.read(os.path.join(ROOT, 'action.yml')).split('\n      id: prep\n')[1].split('\n      run: |\n')[0]
+        self.assertIn('\n        CORTEX_PATH: ${{ inputs.cortex_path }}\n', step)
 
     def test_summarize_run_reports_a_vibe_session_by_its_exit_code(self):
         self.write_stream(VIBE_STREAM)

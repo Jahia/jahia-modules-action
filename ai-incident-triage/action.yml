@@ -57,6 +57,8 @@ runs:
         MARKER: ${{ inputs.marker }}
         POST_COMMENTS: ${{ inputs.post_comments }}
         AGENT_MODEL: ${{ inputs.model || env.AGENT_MODEL || '' }}
+        # build-prompts.py names the skill under the name that this checkout has.
+        CORTEX_PATH: ${{ inputs.cortex_path }}
         # build-prompts.py writes the prompt of this harness.
         AGENT_HARNESS: ${{ steps.harness.outputs.name }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
