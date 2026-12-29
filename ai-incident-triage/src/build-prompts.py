@@ -9,8 +9,7 @@ Env:   ISSUES_JSON    - JSON array produced by the select-issues action (each it
        POST_COMMENTS  - "true": the agent posts each comment on its issue;
                         anything else: review mode — the agent writes the comments
                         it WOULD have posted to <log-dir>/comments/ instead
-       CORTEX_PATH    - the cortex checkout, which decides the name of the skill in the
-                        prompt: the run stops when it has none of SKILLS
+       CORTEX_PATH    - the cortex checkout: the prompt names the one of SKILLS that it has
        AGENT_HARNESS  - the harness of the job, claude-code when unset; on vibe, the
                         prompt ends with the tools of Vibe that the skill's names map to
 
@@ -24,7 +23,6 @@ import json
 import os
 import sys
 
-# The skill that analyzes a failed run, the current name first.
 SKILLS = ('jahia-ci-failure-analysis', 'analyze-jahia-ci')
 
 template_path, log_dir = sys.argv[1], sys.argv[2]
@@ -36,7 +34,8 @@ harness = os.environ.get('AGENT_HARNESS') or 'claude-code'
 skills_dir = os.path.join(os.environ['CORTEX_PATH'], '.claude', 'skills')
 skill = next((name for name in SKILLS if os.path.isfile(os.path.join(skills_dir, name, 'SKILL.md'))), None)
 if skill is None:
-    sys.exit(f'::error title=No triage skill::{skills_dir} has none of these skills: {", ".join(SKILLS)}')
+    sys.exit(f'::error title=No triage skill::{skills_dir} has none of these skills: {", ".join(SKILLS)}. '
+             'Check cortex_path and the cortex_ref of ai-agent-setup, or add the new name to SKILLS in build-prompts.py.')
 
 comments_dir = os.path.join(log_dir, 'comments')
 if not post_comments:
