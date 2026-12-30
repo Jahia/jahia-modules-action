@@ -357,6 +357,9 @@ of the tool. For example, `gh-wrapper pr merge` has the twin
 The old path is the layout of a cortex older than `v0.9.0`, and of the `jahia-*` tools until they
 move to the uv workspace. [`ai-agent-setup`](../ai-agent-setup) puts each command on the `PATH`.
 `cortex-pr` has no twin, because no cortex has the path `tools/cortex-pr/bin/cortex-pr`.
+The rules on `cortex-workspace` have no twin either: Cortex moves the verbs of a worktree from
+`cortex-sources` to that tool, which has no old path. The allow list carries both names until a
+later pull request removes the old rules.
 
 A person may ask the agent for a new issue, or for a place on a board. The agent runs `gh-wrapper issue create`, which keeps the duplicate check, then `gh-wrapper project item-add` and `project item-edit`. It never answers such a request with a draft for a person to paste.
 

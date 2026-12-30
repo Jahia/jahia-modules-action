@@ -18,6 +18,17 @@ test('claude_code_allowed_tools allows the commit tool of cortex by its old and 
   assert.ok(!rules.some((rule) => rule.startsWith('Bash(tools/cortex-pr/')))
 })
 
+test('claude_code_allowed_tools allows the verbs of a worktree under cortex-workspace, one by one', () => {
+  const rules = readDefault('claude_code_allowed_tools').split(',')
+  assert.deepEqual(
+    rules.filter((rule) => rule.includes('cortex-workspace')),
+    ['acquire', 'current', 'release', 'list-worktrees'].map((verb) => `Bash(cortex-workspace ${verb}:*)`),
+  )
+  for (const verb of ['acquire', 'current', 'release', 'list']) {
+    assert.ok(rules.includes(`Bash(cortex-sources ${verb}:*)`), verb)
+  }
+})
+
 for (const name of ['claude_code_allowed_tools', 'claude_code_disallowed_tools']) {
   const value = readDefault(name)
   const rules = value.split(',')
