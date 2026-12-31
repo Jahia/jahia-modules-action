@@ -23,6 +23,12 @@ test('the surface names the commit tool of cortex by its old and its new name', 
   assert.match(surface, /`jahia-pr` or `cortex-pr` makes the commit/)
 })
 
+test('the surface names the two tools of cortex that run the verbs of a worktree', () => {
+  assert.match(surface, /It also moves `acquire`, `current` and `release` from\s+`cortex-sources` to `cortex-worktree`/)
+  assert.match(surface, /`cortex-worktree`, which lists the worktrees with `list`/)
+  assert.match(surface, /The list allows the old and the new names: run the one that the\s+cortex skills name/)
+})
+
 test('the surface tells the agent to write files with the Write tool, never a redirect', () => {
   assert.match(surface, /redirect is always refused/)
   assert.match(surface, /Write or Edit tool/)
