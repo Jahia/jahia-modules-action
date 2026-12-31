@@ -57,7 +57,8 @@ For each issue:
    `scratchpad/ci-runs/baseline-<key>` for a baseline run. Then, for each failed job, run
    `jahia-ci-triage triage <folder>` on the downloaded folder that directly contains its `results/`.
    With a baseline run, also run `jahia-ci-triage compare <baseline folder> <folder>`, even when the
-   digest names no comparable run. After a `fetch`, run the `triage` command that it prints instead.
+   digest names no comparable run. The baseline folder is the one of the same job, and it also
+   directly contains its `results/`. After a `fetch`, run the `triage` command that it prints instead.
 3. **Analyze** the logs with the `__SKILL__` skill's methodology. Classify the failure
    as exactly ONE of: `product bug` | `test-logic bug` | `infrastructure flake` |
    `build/dependency mismatch` | `undetermined`.
