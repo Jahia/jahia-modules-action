@@ -358,8 +358,8 @@ The old path is the layout of a cortex older than `v0.9.0`, and of the `jahia-*`
 move to the uv workspace. [`ai-agent-setup`](../ai-agent-setup) puts each command on the `PATH`.
 `cortex-pr` has no twin, because no cortex has the path `tools/cortex-pr/bin/cortex-pr`.
 The rules on `cortex-worktree` have no twin either: Cortex moves the verbs of a worktree from
-`cortex-sources` to that tool, which has no old path. The allow list carries both names. The rules
-on `acquire`, `current` and `release` of `cortex-sources` go when that tool loses these verbs, as
+`cortex-sources` to that tool, which has no old path. The rules on `acquire`, `current` and
+`release` of `cortex-sources` go when that tool loses these verbs, as
 [Jahia/cortex#994](https://github.com/Jahia/cortex/issues/994) states.
 
 A person may ask the agent for a new issue, or for a place on a board. The agent runs `gh-wrapper issue create`, which keeps the duplicate check, then `gh-wrapper project item-add` and `project item-edit`. It never answers such a request with a draft for a person to paste.
