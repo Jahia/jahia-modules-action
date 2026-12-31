@@ -20,6 +20,7 @@ test('claude_code_allowed_tools allows the commit tool of cortex by its old and 
 
 test('claude_code_allowed_tools allows the verbs of cortex-sources and cortex-worktree one by one, and never exec', () => {
   const rules = readDefault('claude_code_allowed_tools').split(',')
+  assert.deepEqual(rules.filter((rule) => /^Bash($|\([^ :)]*\*)/.test(rule)), [])
   const verbs = {
     'cortex-sources': ['add', 'acquire', 'view', 'sync', 'path', 'list', 'current', 'release'],
     'cortex-worktree': ['acquire', 'current', 'release', 'list'],
