@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,6 +83,39 @@ class HarnessRunsTest(unittest.TestCase):
                     prompt = self.build_prompt(AGENT_HARNESS=harness)
                     self.assertIn(f'invoke the `{name}` skill', prompt)
                     self.assertNotIn(other, prompt)
+
+    def test_the_prompt_downloads_no_log_in_the_folder_of_the_project_sources(self):
+        for harness in ('claude-code', 'vibe'):
+            with self.subTest(harness=harness):
+                prompt = self.build_prompt(AGENT_HARNESS=harness)
+                self.assertIn('--dir scratchpad/ci-runs/incident-<key>`', prompt)
+                self.assertIn('-P scratchpad/ci-runs/incident-<key> ', prompt)
+                self.assertNotIn('sources/', prompt)
+
+    def test_a_job_log_that_jahia_ci_triage_fetches_goes_outside_the_folder_of_the_project_sources(self):
+        action = self.read(os.path.join(ROOT, 'action.yml'))
+        step = action.split('- name: Run the triage agent over all issues\n')[1].split('\n    - name: ')[0]
+        script = textwrap.dedent(step.split('\n      run: |\n')[1])
+        agent = '#!/bin/sh\n{ [ -d "$CORTEX_SOURCES" ] && echo "$CORTEX_SOURCES"; } > "$LOG_DIR/fetch-folder"\n'
+        commands = os.path.join(self.root, '.local/bin')
+        os.makedirs(commands)
+        for path in (os.path.join(commands, 'claude'), os.path.join(self.root, 'run.sh')):
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(agent)
+            os.chmod(path, 0o755)
+        for harness in ('claude-code', 'vibe'):
+            with self.subTest(harness=harness):
+                self.write_checkout('jahia-ci-failure-analysis')
+                self.build_prompt(AGENT_HARNESS=harness)
+                env = {k: v for k, v in os.environ.items() if k not in ('AGENT_MODEL', 'CORTEX_SOURCES')}
+                env.update(HOME=self.root, LOG_DIR=self.root, HARNESS_DIR=self.root, AGENT_HARNESS=harness,
+                           ISSUE_KEYS='Jahia-example-7', ALLOWED_TOOLS='Read', GITHUB_ACTION_PATH=ROOT,
+                           GITHUB_STEP_SUMMARY=self.summary)
+                # The options of `shell: bash` on GitHub Actions.
+                subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
+                               cwd=self.cortex, env=env, check=True, capture_output=True)
+                self.assertEqual(self.read(os.path.join(self.root, 'fetch-folder')),
+                                 os.path.join(os.path.realpath(self.cortex), 'scratchpad/ci-runs/fetched\n'))
 
     def test_the_text_of_an_issue_keeps_a_word_that_reads_like_the_name_of_the_skill(self):
         prompt = self.build_prompt([{**ISSUES[0], 'title': 'Build fails on __SKILL__'}])

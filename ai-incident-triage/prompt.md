@@ -43,15 +43,22 @@ For each issue:
    1. GitHub run artifacts: extract the numeric run id from the source run URL, then
       `gh-wrapper run view <run-id> --repo <repository>` to see the failed
       jobs and
-      `gh-wrapper run download <run-id> --repo <repository> --dir sources/incident-<key>`.
+      `gh-wrapper run download <run-id> --repo <repository> --dir scratchpad/ci-runs/incident-<key>`.
    2. Job logs via the harness tool, once for each failed job that the run view lists:
       `jahia-ci-triage fetch --job <job-id> --run <run-id> --repo <repository>`.
    3. The restricted archive, when a `https://qa.jahia.com/artifacts-ci/...` URL is available
       (this runner already has a tunnel to internal Jahia services):
-      `wget -r -np -nH -P sources/incident-<key> <url>` or the equivalent `curl`.
+      `wget -r -np -nH -P scratchpad/ci-runs/incident-<key> <url>` or the equivalent `curl`.
    4. If every source is expired or unreachable, the conclusion for that issue is
       **logs unavailable** — still produce its report, stating explicitly what you tried and
       why it failed.
+
+   Give each run its own folder: `scratchpad/ci-runs/incident-<key>` for the failed run, and
+   `scratchpad/ci-runs/baseline-<key>` for a baseline run. Then, for each failed job, run
+   `jahia-ci-triage triage <folder>` on the downloaded folder that directly contains its `results/`.
+   With a baseline run, also run `jahia-ci-triage compare <baseline folder> <folder>`, even when the
+   digest names no comparable run. The baseline folder is the one of the same job, and it also
+   directly contains its `results/`. After a `fetch`, run the `triage` command that it prints instead.
 3. **Analyze** the logs with the `__SKILL__` skill's methodology. Classify the failure
    as exactly ONE of: `product bug` | `test-logic bug` | `infrastructure flake` |
    `build/dependency mismatch` | `undetermined`.
