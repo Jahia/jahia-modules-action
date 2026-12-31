@@ -26,11 +26,10 @@ test('claude_code_allowed_tools allows the verbs of cortex-sources and cortex-wo
   }
   for (const [tool, allowed] of Object.entries(verbs)) {
     assert.deepEqual(
-      rules.filter((rule) => rule.includes(tool) && !rule.startsWith(`Bash(tools/${tool}/bin/`)),
+      rules.filter((rule) => rule.includes(tool) && !rule.startsWith('Bash(tools/cortex-sources/')),
       allowed.map((verb) => `Bash(${tool} ${verb}:*)`),
     )
   }
-  assert.ok(!rules.some((rule) => rule.startsWith('Bash(tools/cortex-worktree/')))
 })
 
 for (const name of ['claude_code_allowed_tools', 'claude_code_disallowed_tools']) {
