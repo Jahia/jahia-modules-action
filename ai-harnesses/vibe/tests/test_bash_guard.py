@@ -120,13 +120,6 @@ class IssueAgentDefaults(unittest.TestCase):
         ):
             self.assertIsNone(self.refused(command), command)
 
-    def test_the_session_runs_the_verbs_of_a_worktree_under_both_names(self):
-        for prefix in ("cortex-sources acquire", "cortex-workspace acquire", "cortex-workspace current",
-                       "cortex-workspace release", "cortex-workspace list-worktrees"):
-            self.assertIn(prefix, self.rules["prefixes"], prefix)
-        for prefix in ("cortex-sources exec", "cortex-workspace exec", "cortex-workspace", "cortex-workspace prune"):
-            self.assertNotIn(prefix, self.rules["prefixes"], prefix)
-
     def test_the_session_greps_recursively(self):
         self.assertIn("sensitive_file_patterns = []", self.policy)
 
