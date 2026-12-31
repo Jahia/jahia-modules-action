@@ -139,6 +139,10 @@ A caller started by `workflow_dispatch`, such as the synced `delivery-ai-agent.y
 has two jobs. The `plan` job first refuses a run whose actor is not the agent account: the
 triage dispatches with the agent account's token, so that actor proves the request went through
 `reusable-ai-request.yml`, and no payload built by another account runs, whatever it contains. A
+repository can admit an external orchestrator that runs its own screen and triage, such as the
+agents-fleet executor: the caller passes its logins through the `trusted_dispatchers` input,
+wired to the `AI_AGENT_TRUSTED_DISPATCHERS` repository variable, and an empty list keeps the
+agent account as the only admitted dispatcher. A
 test dispatches with the same token. The job then validates the payload with the
 `parse-dispatch` action of this directory, whose tests are in `__tests__/validatePayload.test.ts`.
 The job of the payload's `trigger` then runs on the labels of the runner flavour and with the

@@ -37,6 +37,11 @@ on:
         type: string
         required: false
         default: "jahia-ai"
+      trusted_dispatchers:
+        description: "Additional GitHub logins whose dispatches this workflow runs, space-separated — an external orchestrator such as the agents-fleet executor, whose own triage screened the request. The caller wires it to the AI_AGENT_TRUSTED_DISPATCHERS repository (or organization) variable, so each repository opts in explicitly. Empty keeps the agent account as the only admitted dispatcher."
+        type: string
+        required: false
+        default: ""
       harness:
         description: "Agent harness of the session: claude-code or vibe. Empty falls back to the AI_AGENT_HARNESS organization (or repository) variable, then to claude-code — resolved here, at the first point of the pipe that can read the vars context, so one workflow can pin its harness while everyone else follows the organization default."
         type: string
@@ -93,15 +98,17 @@ jobs:
       # dispatch bypassed the gate (requester check, single-agent lock) and the triage (runner,
       # complexity and timeout decision), so it is refused before the payload is read. A re-run of a
       # legitimate run keeps the original actor and still passes; a test dispatches with the
-      # agent account's token, exactly as the triage does.
+      # agent account's token, exactly as the triage does. A repository can admit an external
+      # orchestrator that runs its own screen and triage, such as the agents-fleet executor,
+      # through trusted_dispatchers; the space padding makes the match whole-login, never prefix.
       - name: Refuse a dispatch that bypassed the triage
-        if: github.actor != inputs.agent_login
+        if: github.actor != inputs.agent_login && !contains(format(' {0} ', inputs.trusted_dispatchers), format(' {0} ', github.actor))
         shell: bash
         env:
           ACTOR: ${{ github.actor }}
           AGENT_LOGIN: ${{ inputs.agent_login }}
         run: |
-          echo "::error title=Dispatch outside the triage::this workflow only runs sessions that the AI triage dispatched through the $AGENT_LOGIN account, and this run was dispatched by $ACTOR. Mention @$AGENT_LOGIN on the issue or pull request instead."
+          echo "::error title=Dispatch outside the triage::this workflow only runs sessions that the AI triage dispatched through the $AGENT_LOGIN account or a trusted dispatcher of this repository, and this run was dispatched by $ACTOR. Mention @$AGENT_LOGIN on the issue or pull request instead."
           exit 1
 
       # The payload and the prompt reach the action as inputs, which the runner passes through
