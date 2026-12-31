@@ -83,6 +83,14 @@ class HarnessRunsTest(unittest.TestCase):
                     self.assertIn(f'invoke the `{name}` skill', prompt)
                     self.assertNotIn(other, prompt)
 
+    def test_the_prompt_downloads_no_log_in_the_folder_of_the_project_sources(self):
+        for harness in ('claude-code', 'vibe'):
+            with self.subTest(harness=harness):
+                prompt = self.build_prompt(AGENT_HARNESS=harness)
+                self.assertIn('--dir scratchpad/ci-runs/incident-<key>`', prompt)
+                self.assertIn('-P scratchpad/ci-runs/incident-<key> ', prompt)
+                self.assertNotIn('sources/', prompt)
+
     def test_the_text_of_an_issue_keeps_a_word_that_reads_like_the_name_of_the_skill(self):
         prompt = self.build_prompt([{**ISSUES[0], 'title': 'Build fails on __SKILL__'}])
         self.assertIn('Build fails on __SKILL__', prompt)

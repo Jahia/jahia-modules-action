@@ -53,8 +53,11 @@ For each issue:
       **logs unavailable** — still produce its report, stating explicitly what you tried and
       why it failed.
 
-   Download into a folder under `scratchpad/ci-runs/`, the logs of a baseline run included. Then
-   pass that folder to the tool: `jahia-ci-triage triage scratchpad/ci-runs/incident-<key>`.
+   Give each run its own folder: `scratchpad/ci-runs/incident-<key>` for the failed run, and
+   `scratchpad/ci-runs/baseline-<key>` for a baseline run. Then, for each failed job, run
+   `jahia-ci-triage triage <folder>` on the downloaded folder that directly contains its `results/`.
+   With a baseline run, also run `jahia-ci-triage compare <baseline folder> <folder>`, even when the
+   digest names no comparable run. After a `fetch`, run the `triage` command that it prints instead.
 3. **Analyze** the logs with the `__SKILL__` skill's methodology. Classify the failure
    as exactly ONE of: `product bug` | `test-logic bug` | `infrastructure flake` |
    `build/dependency mismatch` | `undetermined`.
