@@ -119,6 +119,12 @@ runs:
         echo "::group::Prompt given to the agent"
         cat "$LOG_DIR/triage.prompt.md"
         echo "::endgroup::"
+        # jahia-ci-triage fetch writes in the folder of CORTEX_SOURCES, sources/ by default, and refuses
+        # a folder that does not exist. The tool also offers to compare the runs of that folder, so the
+        # downloads of the prompt, where each job has its own folder, stay outside it.
+        # Temporary: remove once the default folder of jahia-ci-triage is no longer sources/.
+        export CORTEX_SOURCES="$PWD/scratchpad/ci-runs/fetched"
+        mkdir -p "$CORTEX_SOURCES"
         STREAM_FILE="$LOG_DIR/triage.stream.jsonl"
         EXIT_CODE=0
         if [ "$AGENT_HARNESS" = "claude-code" ]; then
